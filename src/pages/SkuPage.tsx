@@ -27,14 +27,23 @@ export function SkuPage() {
       <div className="grid gap-4 xl:grid-cols-2">
         <section className="rounded-2xl border border-line bg-card p-4">
           <h2 className="font-medium mb-3">ABC / 核销贡献</h2>
-          <div className="h-72">
+          <div className="h-80">
             <ResponsiveContainer>
-              <BarChart data={analytics.skus}>
+              <BarChart data={analytics.skus} layout="vertical" margin={{ top: 8, right: 16, left: 8, bottom: 8 }}>
                 <CartesianGrid stroke="#eadfce" />
-                <XAxis dataKey="name" interval={0} angle={-18} textAnchor="end" height={70} tick={{ fontSize: 11 }} />
-                <YAxis />
-                <Tooltip />
-                <Bar dataKey="verifiedRevenue" fill="#c45c26" radius={[6, 6, 0, 0]} />
+                <XAxis type="number" />
+                <YAxis
+                  type="category"
+                  dataKey="name"
+                  width={150}
+                  interval={0}
+                  tick={{ fontSize: 12 }}
+                />
+                <Tooltip
+                  formatter={(value) => [yuan(Number(value ?? 0)), lang === 'zh' ? '核销' : 'Verified']}
+                  labelFormatter={(label) => String(label)}
+                />
+                <Bar dataKey="verifiedRevenue" fill="#c45c26" radius={[0, 6, 6, 0]} />
               </BarChart>
             </ResponsiveContainer>
           </div>

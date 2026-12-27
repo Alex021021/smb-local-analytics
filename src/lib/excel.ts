@@ -119,11 +119,22 @@ export function workbookFromRows(sheetName: string, headers: string[], rows: Arr
   return XLSX.write(workbook, { type: 'array', bookType: 'xlsx' }) as ArrayBuffer
 }
 
+export function workbookBufferFromSheets(
+  sheets: { name: string; headers: string[]; rows: Array<Array<string | number>> }[],
+): ArrayBuffer {
+  const workbook = XLSX.utils.book_new()
+  for (const item of sheets) {
+    const sheet = XLSX.utils.aoa_to_sheet([item.headers, ...item.rows])
+    XLSX.utils.book_append_sheet(workbook, sheet, item.name.slice(0, 31))
+  }
+  return XLSX.write(workbook, { type: 'array', bookType: 'xlsx' }) as ArrayBuffer
+}
+
 export function downloadWorkbook(filename: string, sheets: { name: string; headers: string[]; rows: Array<Array<string | number>> }[]): void {
   const workbook = XLSX.utils.book_new()
   for (const item of sheets) {
     const sheet = XLSX.utils.aoa_to_sheet([item.headers, ...item.rows])
-    XLSX.utils.book_append_sheet(workbook, sheet, item.name)
+    XLSX.utils.book_append_sheet(workbook, sheet, item.name.slice(0, 31))
   }
   XLSX.writeFile(workbook, filename)
 }

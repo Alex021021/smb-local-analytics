@@ -1,6 +1,8 @@
-import type { AnalyticsResult, DataQualityReport, NormalizedRecord } from '../types'
-import { downloadWorkbook } from './excel'
+import type { AnalyticsResult, DataQualityReport, Lang, NormalizedRecord } from '../types'
+import type { StructuredDiagnosis } from './consultant'
+import { downloadWorkbook, workbookBufferFromSheets } from './excel'
 import { pct, yuan } from './money'
+import { buildDiagnosisWorkbookSheets } from './report'
 
 export function downloadText(filename: string, content: string, mime = 'text/markdown;charset=utf-8'): void {
   const blob = new Blob([content], { type: mime })
@@ -45,6 +47,24 @@ export function buildMarkdownReport(
     `- 缺失推广月份 ${quality.missingAdSpendMonths.join(', ') || '无'}`,
   ]
   return lines.join('\n')
+}
+
+export function diagnosisWorkbookBuffer(
+  analytics: AnalyticsResult,
+  quality: DataQualityReport,
+  diagnosis: StructuredDiagnosis,
+  lang: Lang,
+): ArrayBuffer {
+  return workbookBufferFromSheets(buildDiagnosisWorkbookSheets(analytics, quality, diagnosis, lang))
+}
+
+export function exportDiagnosisExcel(
+  analytics: AnalyticsResult,
+  quality: DataQualityReport,
+  diagnosis: StructuredDiagnosis,
+  lang: Lang,
+): void {
+  downloadWorkbook('smb-diagnosis-report.xlsx', buildDiagnosisWorkbookSheets(analytics, quality, diagnosis, lang))
 }
 
 export function exportNormalizedExcel(records: NormalizedRecord[]): void {
