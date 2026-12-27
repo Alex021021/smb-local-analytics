@@ -37,6 +37,8 @@ import { deltaClass, signedNumber } from '../lib/delta'
 import { pct, yuan } from '../lib/money'
 import { t, platformLabel } from '../i18n'
 import { useStore } from '../store'
+import { competitorObservationDeltas } from '../lib/competitors'
+import { SignedDelta } from '../components/SignedDelta'
 
 const LINE_COLORS = ['#c45c26', '#2f6f4e', '#2b5f8a', '#8a5a2b']
 
@@ -114,6 +116,8 @@ export function CompetitorsPage() {
   const timeline = useMemo(() => buildSnapshotTimeline(competitors, observations), [competitors, observations])
   const changeLog = useMemo(() => buildChangeLog(competitors, observations), [competitors, observations])
   const battlecards = useMemo(() => buildBattlecards(ourStore, deals), [ourStore, deals])
+  const observationDeltas = competitorObservationDeltas(observations, analytics.kpis.aov)
+  const deltaById = new Map(observationDeltas.map((item) => [item.id, item]))
 
   function persistOurStore(rating: string, reviews: string) {
     localStorage.setItem(
@@ -621,27 +625,52 @@ export function CompetitorsPage() {
               <th>竞品</th>
               <th>套餐</th>
               <th>团购价</th>
+              <th>价格变化</th>
               <th>折扣</th>
+              <th>折扣变化</th>
               <th>已售</th>
+              <th>销量变化</th>
               <th>评分</th>
+              <th>评分变化</th>
+              <th>评价变化</th>
               <th>促销</th>
               <th>对照自有客单价</th>
             </tr>
           </thead>
           <tbody>
-            {observations.map((item) => (
-              <tr key={item.id} className="border-t border-line">
-                <td className="p-3">{item.date}</td>
-                <td>{competitors.find((c) => c.id === item.competitorId)?.name}</td>
-                <td>{item.dealName}</td>
-                <td>{item.unobservedFields?.includes('groupBuyPrice') ? UNOBSERVED : yuan(item.groupBuyPrice)}</td>
-                <td>{item.discountPct.toFixed(1)}%</td>
-                <td>{item.unobservedFields?.includes('soldCount') ? UNOBSERVED : item.soldCount}</td>
-                <td>{item.unobservedFields?.includes('rating') ? UNOBSERVED : item.rating}</td>
-                <td>{item.promos || UNOBSERVED}</td>
-                <td>{yuan(analytics.kpis.aov)}</td>
-              </tr>
-            ))}
+            {observations.map((item) => {
+              const delta = deltaById.get(item.id)
+              return (
+                <tr key={item.id} className="border-t border-line">
+                  <td className="p-3">{item.date}</td>
+                  <td>{competitors.find((c) => c.id === item.competitorId)?.name}</td>
+                  <td>{item.dealName}</td>
+                  <td>{item.unobservedFields?.includes('groupBuyPrice') ? UNOBSERVED : yuan(item.groupBuyPrice)}</td>
+                  <td>
+                    <SignedDelta value={delta?.priceDelta ?? null} digits={2} prefix="¥" />
+                  </td>
+                  <td>{item.discountPct.toFixed(1)}%</td>
+                  <td>
+                    <SignedDelta value={delta?.discountDelta ?? null} digits={1} suffix="pp" />
+                  </td>
+                  <td>{item.unobservedFields?.includes('soldCount') ? UNOBSERVED : item.soldCount}</td>
+                  <td>
+                    <SignedDelta value={delta?.soldDelta ?? null} digits={0} />
+                  </td>
+                  <td>{item.unobservedFields?.includes('rating') ? UNOBSERVED : item.rating}</td>
+                  <td>
+                    <SignedDelta value={delta?.ratingDelta ?? null} digits={1} />
+                  </td>
+                  <td>
+                    <SignedDelta value={delta?.reviewDelta ?? null} digits={0} />
+                  </td>
+                  <td>{item.promos || UNOBSERVED}</td>
+                  <td>
+                    <SignedDelta value={delta?.vsAov ?? null} digits={2} prefix="¥" />
+                  </td>
+                </tr>
+              )
+            })}
           </tbody>
         </table>
       </section>

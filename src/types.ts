@@ -184,6 +184,29 @@ export interface MonthlyPoint {
   verifiedCount: number
 }
 
+export interface TrendPoint {
+  key: string
+  gmv: number
+  verifiedRevenue: number
+  netReceivable: number
+  adSpend: number
+  netContribution: number
+  soldCount: number
+  verifiedCount: number
+}
+
+export interface KpiDelta {
+  gmv: number | null
+  verifiedRevenue: number | null
+  netReceivable: number | null
+  netContribution: number | null
+  adSpend: number | null
+  roas: number | null
+  redemptionRate: number | null
+  refundRate: number | null
+  aov: number | null
+}
+
 export interface SkuStat {
   name: string
   gmv: number
@@ -224,9 +247,13 @@ export interface AnalyticsResult {
   kpis: KpiSnapshot
   platforms: PlatformPnL[]
   monthly: MonthlyPoint[]
+  trend: TrendPoint[]
+  trendGranularity: 'day' | 'month'
   skus: SkuStat[]
   decliningSkus: SkuStat[]
   months: string[]
+  baselineKpis: KpiSnapshot | null
+  deltas: KpiDelta
 }
 
 export interface Competitor {

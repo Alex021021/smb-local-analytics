@@ -16,6 +16,7 @@ import { SkuPage } from './pages/SkuPage'
 import { CompetitorsPage } from './pages/CompetitorsPage'
 import { ReportPage } from './pages/ReportPage'
 import { SettingsPage } from './pages/SettingsPage'
+import { PeriodBar } from './components/PeriodBar'
 
 const nav = [
   { to: '/', key: 'dashboard', icon: LayoutDashboard },
@@ -27,7 +28,7 @@ const nav = [
 ] as const
 
 export default function App() {
-  const { settings, setSettings, analytics, month, platform, setMonth, setPlatform, records } = useStore()
+  const { settings, setSettings, analytics, platform, setPlatform, records } = useStore()
   const lang = settings.lang
 
   return (
@@ -68,21 +69,6 @@ export default function App() {
       <div className="min-w-0">
         <header className="no-print sticky top-0 z-10 border-b border-line bg-[#f4f1ea]/90 backdrop-blur px-4 py-3 flex flex-wrap items-center gap-3">
           <label className="text-sm text-muted">
-            {t(lang, 'month')}
-            <select
-              className="ml-2 rounded-lg border border-line bg-card px-2 py-1.5"
-              value={month}
-              onChange={(event) => setMonth(event.target.value)}
-            >
-              <option value="all">{t(lang, 'all')}</option>
-              {analytics.months.map((item) => (
-                <option key={item} value={item}>
-                  {item}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="text-sm text-muted">
             {t(lang, 'platform')}
             <select
               className="ml-2 rounded-lg border border-line bg-card px-2 py-1.5"
@@ -108,6 +94,7 @@ export default function App() {
             </button>
           </div>
         </header>
+        <PeriodBar />
         <main className="p-4 lg:p-6">
           <Routes>
             <Route path="/" element={<DashboardPage />} />

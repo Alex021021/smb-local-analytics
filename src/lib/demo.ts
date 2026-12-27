@@ -6,8 +6,10 @@ import type {
   Platform,
   ProductAlias,
 } from '../types'
+import { addDays, monthKey } from './dates'
 import { reconstructMeituanOriginal } from './meituan'
 import { round2 } from './money'
+import { todayIso } from './period'
 
 const SHOP = '巷口烘焙研究所'
 const CITY = '上海'
@@ -27,8 +29,6 @@ const SKUS: SkuSeed[] = [
   { name: '周末双人下午茶', aliases: ['周末双人下午茶', '双人下午茶套餐'], price: 98, costRate: 0.38 },
   { name: '咖啡次卡·10次', aliases: ['咖啡次卡·10次', '10次咖啡卡'], price: 198, costRate: 0.22 },
 ]
-
-const MONTHS = ['2026-10', '2026-11', '2026-12']
 
 function mulberry32(seed: number): () => number {
   let t = seed
@@ -50,10 +50,9 @@ function longId(rand: () => number, prefix: string): string {
   return digits.slice(0, 19)
 }
 
-function dayStamp(month: string, rand: () => number): string {
-  const day = String(1 + Math.floor(rand() * 27)).padStart(2, '0')
+function stamp(day: string, rand: () => number): string {
   const hour = String(9 + Math.floor(rand() * 11)).padStart(2, '0')
-  return `${month}-${day} ${hour}:${String(Math.floor(rand() * 60)).padStart(2, '0')}:00`
+  return `${day} ${hour}:${String(Math.floor(rand() * 60)).padStart(2, '0')}:00`
 }
 
 function feeRate(platform: Platform): number {
@@ -62,7 +61,27 @@ function feeRate(platform: Platform): number {
   return 0.08
 }
 
-export function buildDemoDataset(): {
+function weekday(day: string): number {
+  const [year, month, date] = day.split('-').map(Number)
+  return new Date(year ?? 2026, (month ?? 1) - 1, date ?? 1).getDay()
+}
+
+export function demoSpan(now = new Date()): { start: string; end: string; months: string[] } {
+  const end = todayIso(now)
+  const start = `${now.getFullYear() - 1}-01-01`
+  const months: string[] = []
+  let cursor = start.slice(0, 7)
+  const last = end.slice(0, 7)
+  while (cursor <= last) {
+    months.push(cursor)
+    const [year, month] = cursor.split('-').map(Number)
+    const next = month === 12 ? `${(year ?? 0) + 1}-01` : `${year}-${String((month ?? 1) + 1).padStart(2, '0')}`
+    cursor = next
+  }
+  return { start, end, months }
+}
+
+export function buildDemoDataset(now = new Date()): {
   records: NormalizedRecord[]
   adSpend: AdSpendEntry[]
   aliases: ProductAlias[]
@@ -72,21 +91,21 @@ export function buildDemoDataset(): {
   const rand = mulberry32(20261227)
   const records: NormalizedRecord[] = []
   let seq = 0
+  const span = demoSpan(now)
+  const recentCut = addDays(span.end, -40)
 
-  const volume: Record<string, number> = {
-    '2026-10': 86,
-    '2026-11': 102,
-    '2026-12': 91,
-  }
-
-  for (const month of MONTHS) {
-    const count = volume[month] ?? 80
+  let day = span.start
+  while (day <= span.end) {
+    const weekend = weekday(day) === 0 || weekday(day) === 6
+    const seasonal = day >= recentCut ? 1.15 : day.slice(0, 4) === String(now.getFullYear() - 1) ? 0.82 : 1
+    const count = Math.max(2, Math.round((weekend ? 5 : 3) * seasonal + rand() * 2))
     for (let i = 0; i < count; i += 1) {
       seq += 1
       const sku = pick(rand, SKUS)
       const platform = pick(rand, ['meituan', 'dianping', 'douyin', 'xiaohongshu'] as Platform[])
-      const soldAt = dayStamp(month, rand)
-      const verified = rand() > 0.18
+      const soldAt = stamp(day, rand)
+      let verified = rand() > 0.18
+      if (sku.name === '手冲耶加雪菲' && day >= recentCut && verified && rand() > 0.42) verified = false
       const refunded = !verified && rand() > 0.55
       const status = refunded ? 'refunded' : verified ? 'verified' : 'sold'
       const soldAmount = sku.price
@@ -94,7 +113,6 @@ export function buildDemoDataset(): {
       const creatorCommission = platform === 'douyin' && rand() > 0.45 ? round2(soldAmount * 0.08) : 0
       const extraCommission = platform === 'douyin' && rand() > 0.8 ? round2(soldAmount * 0.02) : 0
       const merchantPromo = platform === 'meituan' || platform === 'dianping' ? round2(soldAmount * 0.06) : 0
-      const originalPrice = round2(soldAmount + merchantPromo + (platform === 'meituan' || platform === 'dianping' ? platformFee : 0) + (status === 'verified' ? soldAmount - merchantPromo - platformFee : 0) - (platform === 'meituan' || platform === 'dianping' ? soldAmount - merchantPromo - platformFee : 0) + soldAmount * 0.2)
       const merchantRefund = status === 'refunded' ? soldAmount : 0
       const netReceivable =
         status === 'verified'
@@ -106,9 +124,10 @@ export function buildDemoDataset(): {
           : round2(soldAmount * 1.15)
 
       const alias = pick(rand, sku.aliases)
-      const verifiedAt = status === 'verified' ? dayStamp(month, rand) : ''
+      const verifiedAt = status === 'verified' ? stamp(day, rand) : ''
       const orderId = longId(rand, platform === 'douyin' ? '69' : '50')
       const coupon = longId(rand, '88')
+      const month = monthKey(verifiedAt || soldAt)
 
       records.push({
         id: `demo-${seq}`,
@@ -126,7 +145,7 @@ export function buildDemoDataset(): {
         skuName: sku.name,
         aliasName: sku.name,
         status,
-        originalPrice: reconstructedOriginal || originalPrice,
+        originalPrice: reconstructedOriginal,
         soldAmount,
         paidAmount: soldAmount,
         verifiedAmount: status === 'verified' ? soldAmount : 0,
@@ -151,19 +170,7 @@ export function buildDemoDataset(): {
         raw: {},
       })
     }
-  }
-
-  // Force a declining SKU: 手冲耶加雪菲 drops in Dec
-  for (const record of records) {
-    if (record.aliasName === '手冲耶加雪菲' && record.month === '2026-12' && record.status === 'verified') {
-      if (rand() > 0.45) {
-        record.status = 'sold'
-        record.verifiedAmount = 0
-        record.netReceivable = 0
-        record.verifiedAt = ''
-        record.platformFee = record.platform === 'douyin' ? record.platformFee : 0
-      }
-    }
+    day = addDays(day, 1)
   }
 
   for (const record of records) {
@@ -172,23 +179,19 @@ export function buildDemoDataset(): {
     }
   }
 
-  // One Meituan anomaly for the quality card
   const anomaly = records.find((record) => record.platform === 'meituan' && record.status === 'verified')
   if (anomaly) {
     anomaly.originalPrice = round2(anomaly.originalPrice + 3.5)
   }
 
-  const adSpend: AdSpendEntry[] = [
-    { id: 'ad-1', platform: 'meituan', channel: '美团推广通', month: '2026-10', amount: 420, note: '秋季拉新' },
-    { id: 'ad-2', platform: 'douyin', channel: '巨量本地推', month: '2026-10', amount: 560, note: '达人加热' },
-    { id: 'ad-3', platform: 'xiaohongshu', channel: '小红书聚光', month: '2026-10', amount: 280, note: '笔记投放' },
-    { id: 'ad-4', platform: 'meituan', channel: '美团推广通', month: '2026-11', amount: 480, note: '双11' },
-    { id: 'ad-5', platform: 'douyin', channel: '巨量本地推', month: '2026-11', amount: 620, note: '双11直播' },
-    { id: 'ad-6', platform: 'xiaohongshu', channel: '小红书聚光', month: '2026-11', amount: 310, note: '双11笔记' },
-    { id: 'ad-7', platform: 'meituan', channel: '美团推广通', month: '2026-12', amount: 390, note: '圣诞档' },
-    { id: 'ad-8', platform: 'douyin', channel: '巨量本地推', month: '2026-12', amount: 510, note: '圣诞档' },
-    { id: 'ad-9', platform: 'xiaohongshu', channel: '小红书聚光', month: '2026-12', amount: 240, note: '圣诞档' },
-  ]
+  const adSpend: AdSpendEntry[] = span.months.flatMap((month, index) => {
+    const bump = month.endsWith('-11') ? 1.2 : month.endsWith('-12') ? 1.08 : 1
+    return [
+      { id: `ad-mt-${month}`, platform: 'meituan' as const, channel: '美团推广通', month, amount: round2((380 + (index % 5) * 18) * bump), note: 'demo' },
+      { id: `ad-dy-${month}`, platform: 'douyin' as const, channel: '巨量本地推', month, amount: round2((500 + (index % 4) * 22) * bump), note: 'demo' },
+      { id: `ad-xhs-${month}`, platform: 'xiaohongshu' as const, channel: '小红书聚光', month, amount: round2((240 + (index % 3) * 16) * bump), note: 'demo' },
+    ]
+  })
 
   const aliases: ProductAlias[] = SKUS.map((sku, index) => ({
     id: `alias-${index + 1}`,
@@ -202,20 +205,20 @@ export function buildDemoDataset(): {
     { id: 'c3', name: '夜航甜品实验室', platform: 'douyin', distanceM: 450, category: '甜品', notes: '直播间常做秒杀' },
   ]
 
-  const observations: CompetitorObservation[] = [
-    { id: 'o1', competitorId: 'c1', date: '2026-10-08', dealName: '生椰拿铁双杯', originalPrice: 56, groupBuyPrice: 29.9, discountPct: 46.6, soldCount: 820, rating: 4.6, reviewCount: 312, promos: '工作日第二杯半价，新客立减3元', source: 'manual', packageContents: '生椰拿铁 ×2', promoTypes: ['买赠', '新客'] },
-    { id: 'o1b', competitorId: 'c1', date: '2026-10-26', dealName: '生椰拿铁双杯', originalPrice: 56, groupBuyPrice: 28.8, discountPct: 48.6, soldCount: 1010, rating: 4.6, reviewCount: 348, promos: '满30减4，工作日第二杯半价', source: 'manual', packageContents: '生椰拿铁 ×2', promoTypes: ['满减', '买赠'] },
-    { id: 'o2', competitorId: 'c1', date: '2026-11-12', dealName: '生椰拿铁双杯', originalPrice: 56, groupBuyPrice: 26.9, discountPct: 52.0, soldCount: 1260, rating: 4.6, reviewCount: 401, promos: '双11直播券，限时秒杀', source: 'manual', packageContents: '生椰拿铁 ×2 + 小饼干', promoTypes: ['直播', '限时'] },
-    { id: 'o3', competitorId: 'c1', date: '2026-12-06', dealName: '圣诞姜饼拿铁', originalPrice: 36, groupBuyPrice: 22.8, discountPct: 36.7, soldCount: 540, rating: 4.7, reviewCount: 455, promos: '节日限定，新客专享', source: 'manual', packageContents: '姜饼拿铁 ×1 + 姜饼人 ×1', promoTypes: ['限时', '新客'] },
-    { id: 'o3b', competitorId: 'c1', date: '2026-12-20', dealName: '圣诞姜饼拿铁双杯', originalPrice: 72, groupBuyPrice: 39.9, discountPct: 44.6, soldCount: 760, rating: 4.7, reviewCount: 492, promos: '圣诞直播满减，买赠曲奇', source: 'manual', packageContents: '姜饼拿铁 ×2 + 曲奇 ×2', promoTypes: ['直播', '满减', '买赠'] },
-    { id: 'o4', competitorId: 'c2', date: '2026-10-15', dealName: '可颂买二送一', originalPrice: 48, groupBuyPrice: 29.9, discountPct: 37.7, soldCount: 430, rating: 4.5, reviewCount: 188, promos: '早鸟出炉，限时供应', source: 'manual', packageContents: '黄油可颂 ×3', promoTypes: ['买赠', '限时'] },
-    { id: 'o4b', competitorId: 'c2', date: '2026-11-09', dealName: '可颂买二送一', originalPrice: 48, groupBuyPrice: 28.8, discountPct: 40.0, soldCount: 520, rating: 4.5, reviewCount: 211, promos: '满减券，早鸟出炉', source: 'manual', packageContents: '黄油可颂 ×3', promoTypes: ['满减', '限时', '买赠'] },
-    { id: 'o5', competitorId: 'c2', date: '2026-12-02', dealName: '可颂买二送一', originalPrice: 48, groupBuyPrice: 27.9, discountPct: 41.9, soldCount: 610, rating: 4.5, reviewCount: 240, promos: '圣诞包装，买二送一', source: 'manual', packageContents: '黄油可颂 ×3 + 节日纸袋', promoTypes: ['买赠', '限时'] },
-    { id: 'o5b', competitorId: 'c2', date: '2026-12-19', dealName: '圣诞可颂礼盒', originalPrice: 68, groupBuyPrice: 45.9, discountPct: 32.5, soldCount: 388, rating: 4.6, reviewCount: 266, promos: '节日限定礼盒，新客减5元', source: 'manual', packageContents: '可颂 ×4 + 果酱', promoTypes: ['限时', '新客'] },
-    { id: 'o6a', competitorId: 'c3', date: '2026-10-22', dealName: '巴斯克+美式', originalPrice: 62, groupBuyPrice: 38.9, discountPct: 37.3, soldCount: 640, rating: 4.3, reviewCount: 121, promos: '直播间秒杀', source: 'manual', packageContents: '巴斯克切片 ×1 + 美式 ×1', promoTypes: ['直播', '限时'] },
-    { id: 'o6', competitorId: 'c3', date: '2026-11-20', dealName: '巴斯克+美式', originalPrice: 62, groupBuyPrice: 35.9, discountPct: 42.1, soldCount: 980, rating: 4.4, reviewCount: 167, promos: '直播秒杀，限时', source: 'manual', packageContents: '巴斯克切片 ×1 + 美式 ×1', promoTypes: ['直播', '限时'] },
-    { id: 'o7', competitorId: 'c3', date: '2026-12-18', dealName: '巴斯克+美式', originalPrice: 62, groupBuyPrice: 32.9, discountPct: 46.9, soldCount: 1410, rating: 4.4, reviewCount: 220, promos: '圣诞直播，满减券', source: 'manual', packageContents: '巴斯克切片 ×1 + 美式 ×1 + 圣诞贴纸', promoTypes: ['直播', '满减', '限时'] },
-  ]
+  const observations = ([
+    { id: 'o1', competitorId: 'c1', date: addDays(span.end, -80), dealName: '生椰拿铁双杯', originalPrice: 56, groupBuyPrice: 29.9, discountPct: 46.6, soldCount: 820, rating: 4.6, reviewCount: 312, promos: '工作日第二杯半价，新客立减3元', source: 'manual', packageContents: '生椰拿铁 ×2', promoTypes: ['买赠', '新客'] },
+    { id: 'o1b', competitorId: 'c1', date: addDays(span.end, -62), dealName: '生椰拿铁双杯', originalPrice: 56, groupBuyPrice: 28.8, discountPct: 48.6, soldCount: 1010, rating: 4.6, reviewCount: 348, promos: '满30减4，工作日第二杯半价', source: 'manual', packageContents: '生椰拿铁 ×2', promoTypes: ['满减', '买赠'] },
+    { id: 'o2', competitorId: 'c1', date: addDays(span.end, -45), dealName: '生椰拿铁双杯', originalPrice: 56, groupBuyPrice: 26.9, discountPct: 52.0, soldCount: 1260, rating: 4.6, reviewCount: 401, promos: '双11直播券，限时秒杀', source: 'manual', packageContents: '生椰拿铁 ×2 + 小饼干', promoTypes: ['直播', '限时'] },
+    { id: 'o3', competitorId: 'c1', date: addDays(span.end, -21), dealName: '圣诞姜饼拿铁', originalPrice: 36, groupBuyPrice: 22.8, discountPct: 36.7, soldCount: 540, rating: 4.7, reviewCount: 455, promos: '节日限定，新客专享', source: 'manual', packageContents: '姜饼拿铁 ×1 + 姜饼人 ×1', promoTypes: ['限时', '新客'] },
+    { id: 'o3b', competitorId: 'c1', date: addDays(span.end, -7), dealName: '圣诞姜饼拿铁双杯', originalPrice: 72, groupBuyPrice: 39.9, discountPct: 44.6, soldCount: 760, rating: 4.7, reviewCount: 492, promos: '圣诞直播满减，买赠曲奇', source: 'manual', packageContents: '姜饼拿铁 ×2 + 曲奇 ×2', promoTypes: ['直播', '满减', '买赠'] },
+    { id: 'o4', competitorId: 'c2', date: addDays(span.end, -73), dealName: '可颂买二送一', originalPrice: 48, groupBuyPrice: 29.9, discountPct: 37.7, soldCount: 430, rating: 4.5, reviewCount: 188, promos: '早鸟出炉，限时供应', source: 'manual', packageContents: '黄油可颂 ×3', promoTypes: ['买赠', '限时'] },
+    { id: 'o4b', competitorId: 'c2', date: addDays(span.end, -48), dealName: '可颂买二送一', originalPrice: 48, groupBuyPrice: 28.8, discountPct: 40.0, soldCount: 520, rating: 4.5, reviewCount: 211, promos: '满减券，早鸟出炉', source: 'manual', packageContents: '黄油可颂 ×3', promoTypes: ['满减', '限时', '买赠'] },
+    { id: 'o5', competitorId: 'c2', date: addDays(span.end, -25), dealName: '可颂买二送一', originalPrice: 48, groupBuyPrice: 27.9, discountPct: 41.9, soldCount: 610, rating: 4.5, reviewCount: 240, promos: '圣诞包装，买二送一', source: 'manual', packageContents: '黄油可颂 ×3 + 节日纸袋', promoTypes: ['买赠', '限时'] },
+    { id: 'o5b', competitorId: 'c2', date: addDays(span.end, -8), dealName: '圣诞可颂礼盒', originalPrice: 68, groupBuyPrice: 45.9, discountPct: 32.5, soldCount: 388, rating: 4.6, reviewCount: 266, promos: '节日限定礼盒，新客减5元', source: 'manual', packageContents: '可颂 ×4 + 果酱', promoTypes: ['限时', '新客'] },
+    { id: 'o6a', competitorId: 'c3', date: addDays(span.end, -66), dealName: '巴斯克+美式', originalPrice: 62, groupBuyPrice: 38.9, discountPct: 37.3, soldCount: 640, rating: 4.3, reviewCount: 121, promos: '直播间秒杀', source: 'manual', packageContents: '巴斯克切片 ×1 + 美式 ×1', promoTypes: ['直播', '限时'] },
+    { id: 'o6', competitorId: 'c3', date: addDays(span.end, -37), dealName: '巴斯克+美式', originalPrice: 62, groupBuyPrice: 35.9, discountPct: 42.1, soldCount: 980, rating: 4.4, reviewCount: 167, promos: '直播秒杀，限时', source: 'manual', packageContents: '巴斯克切片 ×1 + 美式 ×1', promoTypes: ['直播', '限时'] },
+    { id: 'o7', competitorId: 'c3', date: addDays(span.end, -9), dealName: '巴斯克+美式', originalPrice: 62, groupBuyPrice: 32.9, discountPct: 46.9, soldCount: 1410, rating: 4.4, reviewCount: 220, promos: '圣诞直播，满减券', source: 'manual', packageContents: '巴斯克切片 ×1 + 美式 ×1 + 圣诞贴纸', promoTypes: ['直播', '满减', '限时'] },
+  ] as CompetitorObservation[]).filter((item) => item.date >= span.start && item.date <= span.end)
 
   return { records, adSpend, aliases, competitors, observations }
 }

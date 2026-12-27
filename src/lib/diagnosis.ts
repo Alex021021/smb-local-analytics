@@ -26,7 +26,7 @@ import {
   buildEfficiencyPoints,
   buildFunnelDropoff,
   buildMarginWaterfall,
-  revenueBridgeFromAnalytics,
+  decomposeRevenueVariance,
   type EfficiencyPoint,
   type FunnelDropoff,
   type MarginWaterfall,
@@ -428,36 +428,49 @@ export function buildDiagnosisBundle(input: {
   lang: Lang
   demoMode: boolean
   ourStore?: Partial<OurStorePublic> | null
+  startDate?: string
+  endDate?: string
+  baselineStart?: string
+  baselineEnd?: string
+  currentLabel?: string
+  baselineLabel?: string
 }): DiagnosisBundle {
   const months = input.analytics.months
   const currentMonth = input.month !== 'all' ? input.month : (months[months.length - 1] ?? '')
   const baselineMonth = currentMonth ? previousMonth(currentMonth) : ''
-  const current = computeAnalytics(input.records, input.adSpend, input.aliases, {
-    month: currentMonth || 'all',
-    platform: input.platform,
-  })
+  const allData = !input.startDate && !input.endDate && input.month === 'all'
+  const current = allData
+    ? input.analytics
+    : computeAnalytics(input.records, input.adSpend, input.aliases, {
+        month: input.startDate ? undefined : currentMonth || 'all',
+        platform: input.platform,
+        startDate: input.startDate,
+        endDate: input.endDate,
+      })
+  const inferredBaselineStart = allData && months[0] ? `${Number(months[months.length - 1]?.slice(0, 4) ?? '2026') - 1}-01-01` : input.baselineStart
+  const inferredBaselineEnd = allData ? `${Number(months[months.length - 1]?.slice(0, 4) ?? '2026') - 1}-12-31` : input.baselineEnd
   const baseline = computeAnalytics(input.records, input.adSpend, input.aliases, {
-    month: baselineMonth || 'all',
+    month: inferredBaselineStart ? undefined : baselineMonth || 'all',
     platform: input.platform,
+    startDate: inferredBaselineStart,
+    endDate: inferredBaselineEnd,
   })
   const ourStore = buildOurStorePublic(input.analytics, input.ourStore, input.demoMode)
   const deals = enrichCompetitors(input.competitors, input.observations, ourStore, input.analytics.kpis.aov)
   const matrix = buildComparisonMatrix(ourStore, deals, input.analytics.kpis.aov)
-  const bridge = revenueBridgeFromAnalytics(
-    input.records,
-    input.adSpend,
-    input.aliases,
-    months,
-    input.month,
-    input.platform,
+  const bridge = decomposeRevenueVariance(
+    baseline.skus.map((sku) => ({ key: sku.name, quantity: sku.soldCount, revenue: sku.gmv })),
+    current.skus.map((sku) => ({ key: sku.name, quantity: sku.soldCount, revenue: sku.gmv })),
+    input.baselineLabel || (inferredBaselineStart && inferredBaselineEnd ? `${inferredBaselineStart} ~ ${inferredBaselineEnd}` : baselineMonth) || '基准期',
+    input.currentLabel || (input.startDate && input.endDate ? `${input.startDate} – ${input.endDate}` : allData ? '全部数据' : currentMonth) || '本期',
   )
   const waterfall = buildMarginWaterfall(current.kpis, baseline.kpis)
   const funnel = buildFunnelDropoff(current.kpis)
   const efficiency = buildEfficiencyPoints(current, (platform) => platform)
   const keyMetrics = buildKeyMetrics(current.kpis, baseline.kpis, true)
   const partial = {
-    currentMonth,
-    baselineMonth,
+    currentMonth: input.currentLabel || (input.startDate && input.endDate ? `${input.startDate} – ${input.endDate}` : allData ? '全部数据' : currentMonth),
+    baselineMonth: input.baselineLabel || (inferredBaselineStart && inferredBaselineEnd ? `${inferredBaselineStart} ~ ${inferredBaselineEnd}` : baselineMonth),
     current,
     baseline,
     periodKpis: current.kpis,

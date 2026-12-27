@@ -16,7 +16,9 @@ import { deltaClass, deltaTone } from '../lib/delta'
 import { buildDemoDataset } from '../lib/demo'
 import { rebuildQuality } from '../lib/clean'
 import { buildDiagnosisBundle } from '../lib/diagnosis'
-import { buildDiagnosisWorkbookSheets, diagnosisWorkbookBuffer } from '../lib/export'
+import { diagnosisWorkbookBuffer } from '../lib/export'
+import { buildDiagnosisWorkbookSheets } from '../lib/report'
+import { buildStructuredRuleDiagnosis } from '../lib/consultant'
 import { round2 } from '../lib/money'
 import {
   buildFunnelDropoff,
@@ -28,8 +30,8 @@ describe('delta visual rule', () => {
   it('maps positive to green, negative to red, zero/missing to gray', () => {
     expect(deltaTone(1.2)).toBe('good')
     expect(deltaTone(-0.4)).toBe('bad')
-    expect(deltaTone(0)).toBe('neutral')
-    expect(deltaTone(null)).toBe('neutral')
+    expect(deltaTone(0)).toBe('muted')
+    expect(deltaTone(null)).toBe('muted')
     expect(deltaClass(3)).toBe('text-good')
     expect(deltaClass(-3)).toBe('text-bad')
     expect(deltaClass(0)).toBe('text-muted')
@@ -150,19 +152,20 @@ describe('8-sheet diagnosis workbook', () => {
       lang: 'zh',
       demoMode: true,
     })
-    const sheets = buildDiagnosisWorkbookSheets(analytics, bundle)
+    const diagnosis = buildStructuredRuleDiagnosis(analytics, quality, demo.competitors, demo.observations, 'zh')
+    const sheets = buildDiagnosisWorkbookSheets(analytics, quality, diagnosis, 'zh', undefined, bundle)
     expect(sheets).toHaveLength(8)
     expect(sheets.map((sheet) => sheet.name)).toEqual([
-      'KPI总览',
-      '平台损益',
-      '商品SKU',
-      '月度趋势',
+      '经营总览_KPI',
+      '平台对账对比',
+      '商品SKU明细',
+      '诊断与优化行动',
       '差异桥_Variance Bridge',
       '利润瀑布_Margin Waterfall',
       '竞品对比矩阵_Competitor Matrix',
       '行动优先级_Action Matrix',
     ])
-    const buffer = diagnosisWorkbookBuffer(analytics, bundle)
+    const buffer = diagnosisWorkbookBuffer(analytics, quality, diagnosis, 'zh', undefined, bundle)
     const workbook = XLSX.read(buffer, { type: 'array' })
     expect(workbook.SheetNames).toHaveLength(8)
     expect(workbook.SheetNames).toContain('差异桥_Variance Bridge')

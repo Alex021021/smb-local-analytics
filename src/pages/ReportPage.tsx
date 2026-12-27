@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import {
   Bar,
   BarChart,
@@ -8,97 +8,102 @@ import {
   Line,
   LineChart,
   ResponsiveContainer,
-  LabelList,
-  Scatter,
-  ScatterChart,
   Tooltip,
   XAxis,
   YAxis,
-  ZAxis,
 } from 'recharts'
-import { diagnosisPrompt } from '../lib/consultant'
-import { deltaClass, signedPct, signedYuan } from '../lib/delta'
 import {
-  buildDiagnosisBundle,
-  diagnosisPayload,
-  parseStructuredDiagnosis,
+  buildRuleBasedReport,
+  buildStructuredRuleDiagnosis,
+  diagnosisPrompt,
   type StructuredDiagnosis,
-} from '../lib/diagnosis'
+} from '../lib/consultant'
 import { datasetHash } from '../lib/hash'
-import { pct, yuan } from '../lib/money'
 import {
   chatWithFallback,
   DIAGNOSIS_CHAIN,
-  extractJsonObject,
   readCachedReport,
   readDailyUsage,
   writeCachedReport,
 } from '../lib/openrouter'
-import { bridgeChartRows, waterfallChartRows } from '../lib/variance'
 import { buildMarkdownReport, downloadText, exportDiagnosisExcel } from '../lib/export'
+import {
+  buildKpiCards,
+  competitorRows,
+  deltasToMom,
+  monthlyTrend,
+  platformChartRows,
+  skuAlertRows,
+  skuChartRows,
+  structuredDiagnosisFromMarkdown,
+} from '../lib/report'
+import { pct, yuan } from '../lib/money'
+import { formatRange, periodLabel } from '../lib/period'
 import { t, platformLabel } from '../i18n'
 import { useStore } from '../store'
+import type { Lang } from '../types'
+import { MarkdownView } from '../components/MarkdownView'
+import { DeltaBadge } from '../components/DeltaBadge'
+import { SignedDelta } from '../components/SignedDelta'
+import { ConsultantDiagnosis } from '../components/ConsultantDiagnosis'
+import { buildDiagnosisBundle, diagnosisPayload, parseStructuredDiagnosis, type StructuredDiagnosis as ConsultantGradeDiagnosis } from '../lib/diagnosis'
+import { extractJsonObject } from '../lib/openrouter'
 
-function KpiCard({
-  label,
-  value,
-  hint,
-  delta,
-}: {
-  label: string
-  value: string
-  hint?: string
-  delta?: number | null
-}) {
+type SortDir = 'asc' | 'desc'
+
+function MomBadge({ value, lang }: { value: number | null; lang: Lang }) {
+  return <DeltaBadge value={value} lang={lang} />
+}
+
+function RateBadge({ value, warnAbove, goodAbove }: { value: number; warnAbove?: number; goodAbove?: number }) {
+  const bad = warnAbove != null ? value > warnAbove : goodAbove != null ? value < goodAbove : false
   return (
-    <div className="rounded-2xl border border-line bg-card p-4 shadow-sm">
-      <div className="text-xs text-muted">{label}</div>
-      <div className="mt-2 text-2xl font-semibold tracking-tight">{value}</div>
-      {hint ? <div className="mt-1 text-xs text-muted">{hint}</div> : null}
-      {delta != null ? <div className={`mt-1 text-xs ${deltaClass(delta)}`}>{signedPct(delta)} vs 基准期</div> : null}
-    </div>
+    <span className={`inline-flex rounded-full px-2 py-0.5 text-xs font-medium ${bad ? 'text-bad bg-[#fdecea]' : 'text-good bg-[#e7f3ec]'}`}>
+      {pct(value)}
+    </span>
   )
 }
 
-function WaterfallChart({ rows }: { rows: ReturnType<typeof waterfallChartRows> }) {
-  return (
-    <div className="h-72">
-      <ResponsiveContainer>
-        <BarChart data={rows}>
-          <CartesianGrid stroke="#eadfce" />
-          <XAxis dataKey="name" interval={0} angle={-16} textAnchor="end" height={70} tick={{ fontSize: 11 }} />
-          <YAxis />
-          <Tooltip
-            formatter={(value, name) => [yuan(Number(value) || 0), name === 'amount' ? '金额' : String(name)]}
-            labelFormatter={(label) => String(label)}
-            content={({ payload, label }) => {
-              const row = payload?.[0]?.payload as { amount?: number } | undefined
-              if (!row) return null
-              return (
-                <div className="rounded-lg border border-line bg-card px-3 py-2 text-sm shadow-sm">
-                  <div className="font-medium">{String(label)}</div>
-                  <div className={deltaClass(row.amount)}>{yuan(row.amount ?? 0)}</div>
-                </div>
-              )
-            }}
-          />
-          <Bar dataKey="base" stackId="w" fill="transparent" />
-          <Bar dataKey="rise" stackId="w" fill="#2f6f4e" name="上升" />
-          <Bar dataKey="fall" stackId="w" fill="#b42318" name="下降" />
-          <Bar dataKey="total" stackId="w" name="合计">
-            {rows.map((row) => (
-              <Cell key={row.name} fill={row.amount >= 0 ? '#2b5f8a' : '#b42318'} />
-            ))}
-          </Bar>
-        </BarChart>
-      </ResponsiveContainer>
-    </div>
-  )
+function AbcPill({ abc }: { abc: 'A' | 'B' | 'C' }) {
+  const tone = abc === 'A' ? 'bg-[#f4e3d4] text-accent' : abc === 'B' ? 'bg-[#e7eef5] text-info' : 'bg-[#f4efe6] text-muted'
+  return <span className={`inline-flex rounded-full px-2 py-0.5 text-xs font-semibold ${tone}`}>{abc}</span>
+}
+
+function PriorityBadge({ priority, lang }: { priority: 'high' | 'medium' | 'low'; lang: Lang }) {
+  const label =
+    lang === 'zh'
+      ? priority === 'high'
+        ? '高优先'
+        : priority === 'medium'
+          ? '中优先'
+          : '常规'
+      : priority === 'high'
+        ? 'High'
+        : priority === 'medium'
+          ? 'Medium'
+          : 'Normal'
+  const tone =
+    priority === 'high' ? 'bg-[#fdecea] text-bad' : priority === 'medium' ? 'bg-[#fff4de] text-[#8a5a12]' : 'bg-[#e7f3ec] text-good'
+  return <span className={`inline-flex rounded-full px-2 py-0.5 text-xs font-medium ${tone}`}>{label}</span>
 }
 
 export function ReportPage() {
-  const { settings, analytics, quality, competitors, observations, records, adSpend, aliases, month, platform } = useStore()
+  const { settings, analytics, quality, competitors, observations, records, adSpend, aliases, month, platform, period, loadDemo } =
+    useStore()
   const lang = settings.lang
+  const periodMeta = useMemo(
+    () => ({
+      current: formatRange(period.current.start ? period.current : null, lang),
+      baseline: formatRange(period.baseline, lang),
+      preset: periodLabel(period.preset, lang),
+    }),
+    [period, lang],
+  )
+  const hash = useMemo(
+    () => datasetHash({ kpis: analytics.kpis, quality, competitors, observations, period: periodMeta }),
+    [analytics.kpis, quality, competitors, observations, periodMeta],
+  )
+  const [aiReport, setAiReport] = useState<{ hash: string; lang: typeof lang; markdown: string } | null>(null)
   const bundle = useMemo(
     () =>
       buildDiagnosisBundle({
@@ -113,31 +118,67 @@ export function ReportPage() {
         platform,
         lang,
         demoMode: settings.demoMode,
+        startDate: period.current.start || undefined,
+        endDate: period.current.end || undefined,
+        baselineStart: period.baseline?.start,
+        baselineEnd: period.baseline?.end,
+        currentLabel: periodMeta.current,
+        baselineLabel: period.baseline?.start ? periodMeta.baseline : undefined,
       }),
-    [records, adSpend, aliases, competitors, observations, quality, analytics, month, platform, lang, settings.demoMode],
+    [records, adSpend, aliases, competitors, observations, quality, analytics, month, platform, lang, settings.demoMode, period, periodMeta],
   )
-  const hash = useMemo(
-    () => datasetHash({ kpis: analytics.kpis, quality, competitors, observations, month, platform }),
-    [analytics.kpis, quality, competitors, observations, month, platform],
-  )
-  const [diagnosis, setDiagnosis] = useState<StructuredDiagnosis>(bundle.diagnosis)
+  const [consultantDiagnosis, setConsultantDiagnosis] = useState<ConsultantGradeDiagnosis>(bundle.diagnosis)
   const [busy, setBusy] = useState(false)
+  useEffect(() => {
+    setConsultantDiagnosis(bundle.diagnosis)
+  }, [bundle])
   const [message, setMessage] = useState('')
+  const source = aiReport && aiReport.hash === hash && aiReport.lang === lang ? 'ai' : 'rules'
+  const aiMarkdown = source === 'ai' ? (aiReport?.markdown ?? '') : ''
+  const [platformSort, setPlatformSort] = useState<{ key: string; dir: SortDir }>({ key: 'gmv', dir: 'desc' })
+  const [skuSort, setSkuSort] = useState<{ key: string; dir: SortDir }>({ key: 'verifiedRevenue', dir: 'desc' })
 
-  const gmvDelta = bundle.baselineKpis.gmv ? (bundle.periodKpis.gmv - bundle.baselineKpis.gmv) / bundle.baselineKpis.gmv : null
-  const verifiedDelta = bundle.baselineKpis.verifiedRevenue
-    ? (bundle.periodKpis.verifiedRevenue - bundle.baselineKpis.verifiedRevenue) / bundle.baselineKpis.verifiedRevenue
-    : null
-  const netDelta = bundle.baselineKpis.netReceivable
-    ? (bundle.periodKpis.netReceivable - bundle.baselineKpis.netReceivable) / bundle.baselineKpis.netReceivable
-    : null
-  const contribDelta = bundle.baselineKpis.netContribution
-    ? (bundle.periodKpis.netContribution - bundle.baselineKpis.netContribution) / bundle.baselineKpis.netContribution
-    : null
-  const maxRoas = Math.max(1, ...bundle.efficiency.map((item) => item.roas))
+  const mom = useMemo(() => deltasToMom(analytics.deltas), [analytics.deltas])
+  const kpiCards = useMemo(() => buildKpiCards(analytics, mom, lang), [analytics, mom, lang])
+  const trend = useMemo(
+    () =>
+      monthlyTrend(
+        analytics.trend.map((point) => ({
+          month: point.key,
+          gmv: point.gmv,
+          verifiedRevenue: point.verifiedRevenue,
+          netReceivable: point.netReceivable,
+          adSpend: point.adSpend,
+          netContribution: point.netContribution,
+          soldCount: point.soldCount,
+          verifiedCount: point.verifiedCount,
+        })),
+      ),
+    [analytics.trend],
+  )
+  const platformBars = useMemo(() => platformChartRows(analytics.platforms, lang), [analytics.platforms, lang])
+  const skuBars = useMemo(() => skuChartRows(analytics.skus), [analytics.skus])
+  const skuRows = useMemo(() => skuAlertRows(analytics.skus), [analytics.skus])
+  const rivals = useMemo(
+    () => competitorRows(competitors, observations, analytics.kpis.aov),
+    [competitors, observations, analytics.kpis.aov],
+  )
+
+  const ruleDiagnosis = useMemo(
+    () => buildStructuredRuleDiagnosis(analytics, quality, competitors, observations, lang, periodMeta),
+    [analytics, quality, competitors, observations, lang, periodMeta],
+  )
+  const diagnosis: StructuredDiagnosis = useMemo(() => {
+    if (source === 'ai' && aiMarkdown) return structuredDiagnosisFromMarkdown(aiMarkdown, lang)
+    return ruleDiagnosis
+  }, [source, aiMarkdown, lang, ruleDiagnosis])
+
+  const markdown = source === 'ai' && aiMarkdown ? aiMarkdown : buildRuleBasedReport(analytics, quality, competitors, observations, lang, periodMeta)
+  const fullMarkdown = buildMarkdownReport(analytics, quality, markdown, periodMeta)
 
   function generateRules() {
-    setDiagnosis(bundle.diagnosis)
+    setAiReport(null)
+    setConsultantDiagnosis(bundle.diagnosis)
     setMessage(lang === 'zh' ? '已生成本地规则诊断。' : 'Rule-based diagnosis generated.')
   }
 
@@ -150,18 +191,24 @@ export function ReportPage() {
     const cached = readCachedReport(hash)
     if (cached) {
       try {
-        const parsed = parseStructuredDiagnosis(JSON.parse(cached))
-        if (parsed) {
-          setDiagnosis(parsed)
-          setMessage(lang === 'zh' ? '已复用本地缓存报告。' : 'Loaded cached report.')
-          return
-        }
+        const parsed = parseStructuredDiagnosis(extractJsonObject(cached))
+        if (parsed) setConsultantDiagnosis(parsed)
       } catch {
-        // Fall through to a fresh request if an older markdown cache is present.
+        // Older markdown caches still render through MarkdownView.
       }
+      setAiReport({ hash, lang, markdown: cached })
+      setMessage(lang === 'zh' ? '已复用本地缓存报告。' : 'Loaded cached report.')
+      return
     }
     setBusy(true)
     try {
+      const competitorContext = observations.slice(0, 8).map((item) => ({
+        competitor: competitors.find((c) => c.id === item.competitorId)?.name,
+        dealName: item.dealName,
+        groupBuyPrice: item.groupBuyPrice,
+        discountPct: item.discountPct,
+        soldCount: item.soldCount,
+      }))
       const result = await chatWithFallback({
         apiKey: settings.apiKey,
         chain: DIAGNOSIS_CHAIN,
@@ -169,13 +216,13 @@ export function ReportPage() {
         jsonMode: true,
         messages: [
           { role: 'system', content: 'Return JSON only. Never invent metrics. Never recompute numbers.' },
-          { role: 'user', content: diagnosisPrompt(diagnosisPayload(bundle, quality), bundle.matrix, lang) },
+          { role: 'user', content: diagnosisPrompt(diagnosisPayload(bundle, quality), competitorContext, lang) },
         ],
       })
       const parsed = parseStructuredDiagnosis(extractJsonObject(result.content))
-      if (!parsed) throw new Error(lang === 'zh' ? '模型未返回有效诊断 JSON' : 'Model did not return diagnosis JSON')
-      setDiagnosis(parsed)
-      writeCachedReport(hash, JSON.stringify(parsed))
+      if (parsed) setConsultantDiagnosis(parsed)
+      setAiReport({ hash, lang, markdown: result.content })
+      writeCachedReport(hash, result.content)
       setMessage(`AI · ${result.model}`)
     } catch (error) {
       generateRules()
@@ -185,273 +232,221 @@ export function ReportPage() {
     }
   }
 
-  const markdown = [
-    `# ${diagnosis.executiveSummary.situation}`,
-    diagnosis.executiveSummary.headlineMetricChange,
-    diagnosis.executiveSummary.keyWin,
-    diagnosis.executiveSummary.keyConcern,
-    diagnosis.executiveSummary.topPriorityAction,
-  ].join('\n\n')
-  const full = buildMarkdownReport(analytics, quality, markdown)
-  const quadrants = ['立即执行', '重点规划', '有空优化', '暂缓放弃'] as const
+  const sortedPlatforms = useMemo(() => {
+    const rows = [...analytics.platforms]
+    rows.sort((a, b) => {
+      const left = a[platformSort.key as keyof typeof a]
+      const right = b[platformSort.key as keyof typeof b]
+      const delta = typeof left === 'number' && typeof right === 'number' ? left - right : String(left).localeCompare(String(right))
+      return platformSort.dir === 'asc' ? delta : -delta
+    })
+    return rows
+  }, [analytics.platforms, platformSort])
+
+  const sortedSkus = useMemo(() => {
+    const rows = [...skuRows]
+    rows.sort((a, b) => {
+      const left = a[skuSort.key as keyof typeof a]
+      const right = b[skuSort.key as keyof typeof b]
+      const leftValue = left == null ? Number.NEGATIVE_INFINITY : left
+      const rightValue = right == null ? Number.NEGATIVE_INFINITY : right
+      const delta =
+        typeof leftValue === 'number' && typeof rightValue === 'number'
+          ? leftValue - rightValue
+          : String(leftValue).localeCompare(String(rightValue))
+      return skuSort.dir === 'asc' ? delta : -delta
+    })
+    return rows
+  }, [skuRows, skuSort])
+
+  function togglePlatformSort(key: string) {
+    setPlatformSort((prev) => ({ key, dir: prev.key === key && prev.dir === 'desc' ? 'asc' : 'desc' }))
+  }
+
+  function toggleSkuSort(key: string) {
+    setSkuSort((prev) => ({ key, dir: prev.key === key && prev.dir === 'desc' ? 'asc' : 'desc' }))
+  }
+
+  if (!records.length) {
+    return (
+      <div className="rounded-2xl border border-line bg-card p-8">
+        <p>{t(lang, 'noData')}</p>
+        <button className="mt-4 rounded-xl bg-accent px-4 py-2 text-white" onClick={loadDemo}>
+          {t(lang, 'loadDemo')}
+        </button>
+      </div>
+    )
+  }
 
   return (
-    <div className="grid gap-5">
+    <div className="grid gap-5 print-sheet">
       <div className="no-print flex flex-wrap gap-2 items-center">
-        <h1 className="text-2xl font-semibold mr-auto">{t(lang, 'report')}</h1>
+        <div className="mr-auto">
+          <h1 className="text-2xl font-semibold">{t(lang, 'report')}</h1>
+          <p className="text-sm text-muted">
+            {periodMeta.preset} · {t(lang, 'currentPeriod')} {periodMeta.current} · {t(lang, 'baselinePeriod')} {periodMeta.baseline}
+          </p>
+        </div>
         <button className="rounded-lg border border-line bg-card px-3 py-1.5" onClick={generateRules}>
           {t(lang, 'generateRules')}
         </button>
         <button className="rounded-lg bg-accent text-white px-3 py-1.5" onClick={() => void generateAi()} disabled={busy}>
-          {busy ? '生成中…' : t(lang, 'generateAi')}
+          {busy ? (lang === 'zh' ? '生成中…' : 'Generating…') : t(lang, 'generateAi')}
         </button>
-        <button className="rounded-lg border border-line bg-card px-3 py-1.5" onClick={() => downloadText('smb-monthly-report.md', full)}>
-          {t(lang, 'exportMd')}
-        </button>
-        <button className="rounded-lg border border-line bg-card px-3 py-1.5" onClick={() => exportDiagnosisExcel(analytics, { ...bundle, diagnosis })}>
+        <button
+          className="rounded-lg bg-ink text-white px-3 py-1.5"
+          onClick={() => exportDiagnosisExcel(analytics, quality, diagnosis, lang, periodMeta, bundle)}
+        >
           {t(lang, 'exportXlsx')}
+        </button>
+        <button className="rounded-lg border border-line bg-card px-3 py-1.5" onClick={() => downloadText('smb-monthly-report.md', fullMarkdown)}>
+          {t(lang, 'exportMd')}
         </button>
         <button className="rounded-lg border border-line bg-card px-3 py-1.5" onClick={() => window.print()}>
           {t(lang, 'print')}
         </button>
       </div>
+      <div className="hidden print:block">
+        <h1 className="text-2xl font-semibold">{t(lang, 'report')}</h1>
+        <p className="text-sm text-muted">{diagnosis.title}</p>
+      </div>
       <p className="no-print text-sm text-muted">
-        {t(lang, 'dailyUsage')}: {readDailyUsage()} / 50 · {bundle.currentMonth || '全部'} vs {bundle.baselineMonth || '—'}
+        {t(lang, 'dailyUsage')}: {readDailyUsage()} / 50
       </p>
       {message ? <p className="no-print text-sm">{message}</p> : null}
 
-      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        <KpiCard label={t(lang, 'gmv')} value={yuan(analytics.kpis.gmv)} hint={`${analytics.kpis.soldCount} 单`} delta={gmvDelta} />
-        <KpiCard label={t(lang, 'verified')} value={yuan(analytics.kpis.verifiedRevenue)} hint={pct(analytics.kpis.redemptionRate)} delta={verifiedDelta} />
-        <KpiCard label={t(lang, 'net')} value={yuan(analytics.kpis.netReceivable)} delta={netDelta} />
-        <KpiCard label={t(lang, 'contribution')} value={yuan(analytics.kpis.netContribution)} hint={`ROAS ${analytics.kpis.roas.toFixed(2)}`} delta={contribDelta} />
-        <KpiCard label={t(lang, 'redemptionRate')} value={pct(analytics.kpis.redemptionRate)} />
-        <KpiCard label={t(lang, 'refundRate')} value={pct(analytics.kpis.refundRate)} />
-        <KpiCard label={t(lang, 'takeRate')} value={pct(analytics.kpis.takeRate)} />
-        <KpiCard label={t(lang, 'aov')} value={yuan(analytics.kpis.aov)} hint={`${t(lang, 'adRatio')} ${pct(analytics.kpis.adSpendRatio)}`} />
-      </div>
+      <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        {kpiCards.map((card) => (
+          <div key={card.key} className="print-card rounded-2xl border border-line bg-card p-4 shadow-sm">
+            <div className="text-xs text-muted">{card.label}</div>
+            <div className={`mt-2 text-2xl font-semibold tracking-tight ${card.tone === 'bad' ? 'text-bad' : card.tone === 'good' ? 'text-good' : ''}`}>
+              {card.value}
+            </div>
+            <div className="mt-2 flex flex-wrap items-center gap-2">
+              {card.mom != null || card.key === 'gmv' || card.key === 'verified' || card.key === 'contribution' || card.key === 'adSpend' || card.key === 'roas' ? (
+                <MomBadge value={card.mom} lang={lang} />
+              ) : null}
+              {card.hint ? <span className="text-xs text-muted">{card.hint}</span> : null}
+            </div>
+          </div>
+        ))}
+      </section>
+
+      <ConsultantDiagnosis bundle={bundle} diagnosis={consultantDiagnosis} lang={lang} />
+
+      <section className="print-card rounded-2xl border border-line bg-card p-4">
+        <h2 className="font-medium mb-3">{t(lang, 'trendChart')}</h2>
+        <div className="chart-box">
+          <ResponsiveContainer>
+            <LineChart data={trend}>
+              <CartesianGrid stroke="#eadfce" />
+              <XAxis dataKey="month" />
+              <YAxis yAxisId="money" />
+              <YAxis yAxisId="roas" orientation="right" />
+              <Tooltip />
+              <Legend />
+              <Line yAxisId="money" type="monotone" dataKey="gmv" name="GMV" stroke="#c45c26" strokeWidth={2} dot={trend.length < 3} />
+              <Line yAxisId="money" type="monotone" dataKey="verifiedRevenue" name={lang === 'zh' ? '核销收入' : 'Verified'} stroke="#2f6f4e" strokeWidth={2} dot={trend.length < 3} />
+              <Line yAxisId="money" type="monotone" dataKey="netContribution" name={lang === 'zh' ? '净贡献' : 'Contribution'} stroke="#2b5f8a" strokeWidth={2} dot={trend.length < 3} />
+              <Line yAxisId="money" type="monotone" dataKey="adSpend" name={lang === 'zh' ? '推广花费' : 'Ad spend'} stroke="#e8b86d" strokeWidth={2} dot={trend.length < 3} />
+              <Line yAxisId="roas" type="monotone" dataKey="roas" name="ROAS" stroke="#6f675c" strokeWidth={2} dot={trend.length < 3} />
+            </LineChart>
+          </ResponsiveContainer>
+        </div>
+      </section>
 
       <div className="grid gap-4 xl:grid-cols-2">
-        <section className="rounded-2xl border border-line bg-card p-4">
-          <h2 className="font-medium mb-3">{lang === 'zh' ? '月度趋势' : 'Monthly trend'}</h2>
-          <div className="h-72">
+        <section className="print-card rounded-2xl border border-line bg-card p-4">
+          <h2 className="font-medium mb-3">{t(lang, 'platformChart')}</h2>
+          <div className="chart-box">
             <ResponsiveContainer>
-              <LineChart data={analytics.monthly}>
-                <CartesianGrid stroke="#eadfce" />
-                <XAxis dataKey="month" />
-                <YAxis />
-                <Tooltip />
-                <Legend />
-                <Line type="monotone" dataKey="gmv" name="GMV" stroke="#c45c26" strokeWidth={2} />
-                <Line type="monotone" dataKey="verifiedRevenue" name={lang === 'zh' ? '核销' : 'Verified'} stroke="#2f6f4e" strokeWidth={2} />
-                <Line type="monotone" dataKey="netContribution" name={lang === 'zh' ? '净贡献' : 'Contribution'} stroke="#2b5f8a" strokeWidth={2} />
-              </LineChart>
-            </ResponsiveContainer>
-          </div>
-        </section>
-        <section className="rounded-2xl border border-line bg-card p-4">
-          <h2 className="font-medium mb-3">{lang === 'zh' ? '平台对比' : 'Platform comparison'}</h2>
-          <div className="h-72">
-            <ResponsiveContainer>
-              <BarChart data={analytics.platforms.map((item) => ({ ...item, name: platformLabel(item.platform, lang) }))}>
+              <BarChart data={platformBars}>
                 <CartesianGrid stroke="#eadfce" />
                 <XAxis dataKey="name" />
                 <YAxis />
                 <Tooltip />
                 <Legend />
                 <Bar dataKey="gmv" name="GMV" fill="#c45c26" radius={[6, 6, 0, 0]} />
-                <Bar dataKey="netReceivable" name={lang === 'zh' ? '实收' : 'Net'} fill="#2f6f4e" radius={[6, 6, 0, 0]} />
+                <Bar dataKey="netReceivable" name={lang === 'zh' ? '商家实收' : 'Net receivable'} fill="#2f6f4e" radius={[6, 6, 0, 0]} />
+                <Bar dataKey="feesAndAds" name={lang === 'zh' ? '费用+推广' : 'Fees + ads'} fill="#2b5f8a" radius={[6, 6, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
           </div>
         </section>
-      </div>
-
-      <section className="rounded-2xl border border-line bg-card p-4">
-        <h2 className="font-medium mb-3">{t(lang, 'quality')}</h2>
-        <div className="grid gap-3 md:grid-cols-4 text-sm">
-          <div>{lang === 'zh' ? '去重' : 'Duplicates removed'} {quality.duplicatesRemoved}</div>
-          <div>{lang === 'zh' ? '说明页跳过' : 'Instruction sheets skipped'} {quality.instructionSheetsSkipped}</div>
-          <div>{lang === 'zh' ? '美团公式异常' : 'Meituan formula issues'} {quality.meituanAnomalies.length}</div>
-          <div>{lang === 'zh' ? '长 ID 保留' : 'Long IDs preserved'} {quality.longIdsPreserved}</div>
-        </div>
-      </section>
-
-      <section className="rounded-2xl border border-line bg-card p-4 grid gap-3">
-        <h2 className="font-medium">SCQA 高层结论</h2>
-        <div className="grid gap-3 md:grid-cols-2">
-          <div className="rounded-xl border border-line p-3">
-            <div className="text-xs text-muted">Situation · 周期与背景</div>
-            <p className="mt-1 text-sm">{diagnosis.executiveSummary.situation}</p>
-          </div>
-          <div className="rounded-xl border border-line p-3">
-            <div className="text-xs text-muted">Headline Metric Change</div>
-            <p className="mt-1 text-sm">{diagnosis.executiveSummary.headlineMetricChange}</p>
-          </div>
-          <div className="rounded-xl border border-line p-3">
-            <div className="text-xs text-muted">最大亮点</div>
-            <p className="mt-1 text-sm">{diagnosis.executiveSummary.keyWin}</p>
-          </div>
-          <div className="rounded-xl border border-line p-3">
-            <div className="text-xs text-muted">最大风险</div>
-            <p className="mt-1 text-sm">{diagnosis.executiveSummary.keyConcern}</p>
-          </div>
-        </div>
-        <div className="rounded-xl border border-line p-3">
-          <div className="text-xs text-muted">Top Priority Action</div>
-          <p className="mt-1 text-sm">{diagnosis.executiveSummary.topPriorityAction}</p>
-        </div>
-      </section>
-
-      <section className="rounded-2xl border border-line bg-card p-4">
-        <h2 className="font-medium mb-3">营收差异桥：量 / 价 / 结构</h2>
-        <WaterfallChart rows={bridgeChartRows(bundle.bridge)} />
-        <table className="w-full text-sm mt-4">
-          <thead className="text-left text-muted">
-            <tr>
-              <th className="py-2">驱动因素</th>
-              <th>金额变化</th>
-              <th>占总变动%</th>
-              <th>累计</th>
-            </tr>
-          </thead>
-          <tbody>
-            {bundle.bridge.drivers.map((driver) => (
-              <tr key={driver.name} className="border-t border-line">
-                <td className="py-2">{driver.name}</td>
-                <td className={deltaClass(driver.amount)}>{signedYuan(driver.amount)}</td>
-                <td className={deltaClass(driver.shareOfVariance)}>{signedPct(driver.shareOfVariance)}</td>
-                <td className={deltaClass(driver.cumulative)}>{signedYuan(driver.cumulative)}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-        <p className="mt-3 text-sm">
-          核对：{yuan(bundle.bridge.baselineRevenue)} + 各驱动 = {yuan(bundle.bridge.currentRevenue)} ·{' '}
-          <span className={bundle.bridge.reconciled ? 'text-good' : 'text-bad'}>
-            {bundle.bridge.reconciled ? '通过' : '未通过'}
-          </span>
-        </p>
-        <ul className="mt-3 grid gap-1 text-sm">
-          {diagnosis.varianceNarrative.map((line) => (
-            <li key={line}>{line}</li>
-          ))}
-        </ul>
-      </section>
-
-      <section className="rounded-2xl border border-line bg-card p-4">
-        <h2 className="font-medium mb-3">毛利 / 净贡献瀑布图</h2>
-        <WaterfallChart rows={waterfallChartRows(bundle.waterfall.current)} />
-        <p className="mt-2 text-sm text-muted">
-          本期净贡献 {yuan(bundle.waterfall.currentNet)} · 基准期 {yuan(bundle.waterfall.baselineNet)} · 核对
-          {bundle.waterfall.reconciled ? '通过' : '未通过'}
-        </p>
-      </section>
-
-      <div className="grid gap-4 xl:grid-cols-2">
-        <section className="rounded-2xl border border-line bg-card p-4">
-          <h2 className="font-medium mb-3">渠道效率四象限</h2>
-          <div className="h-80">
+        <section className="print-card rounded-2xl border border-line bg-card p-4">
+          <h2 className="font-medium mb-3">{t(lang, 'skuChart')}</h2>
+          <div className="chart-box">
             <ResponsiveContainer>
-              <ScatterChart margin={{ top: 28, right: 36, bottom: 28, left: 12 }}>
+              <BarChart data={skuBars} layout="vertical" margin={{ top: 8, right: 16, left: 8, bottom: 8 }}>
                 <CartesianGrid stroke="#eadfce" />
-                <XAxis
-                  type="number"
-                  dataKey="feeRate"
-                  name="综合费率"
-                  domain={[0, 'auto']}
-                  tickFormatter={(value) => `${Math.round(Number(value) * 100)}%`}
-                  label={{ value: '推广费率+抽佣率', position: 'insideBottom', offset: -12 }}
-                />
-                <YAxis
-                  type="number"
-                  dataKey="roas"
-                  name="ROAS"
-                  domain={[0, Math.ceil(maxRoas + 1.5)]}
-                  label={{ value: 'ROAS', angle: -90, position: 'insideLeft' }}
-                />
-                <ZAxis type="number" dataKey="gmv" range={[80, 360]} />
-                <Tooltip cursor={{ strokeDasharray: '3 3' }} />
-                <Scatter
-                  name="渠道"
-                  data={bundle.efficiency.map((item) => ({ ...item, name: platformLabel(item.platform, lang) }))}
-                  fill="#2b5f8a"
-                >
-                  <LabelList dataKey="name" position="top" />
-                </Scatter>
-              </ScatterChart>
+                <XAxis type="number" />
+                <YAxis type="category" dataKey="name" width={150} interval={0} tick={{ fontSize: 12 }} />
+                <Tooltip />
+                <Bar dataKey="verifiedRevenue" name={lang === 'zh' ? '核销收入' : 'Verified'} radius={[0, 6, 6, 0]}>
+                  {skuBars.map((sku) => (
+                    <Cell key={sku.name} fill={sku.fill} />
+                  ))}
+                </Bar>
+              </BarChart>
             </ResponsiveContainer>
           </div>
-          <table className="w-full text-sm mt-3">
-            <thead className="text-left text-muted">
-              <tr>
-                <th className="py-1">渠道</th>
-                <th>综合费率</th>
-                <th>ROAS</th>
-                <th>GMV</th>
-              </tr>
-            </thead>
-            <tbody>
-              {bundle.efficiency.map((item) => (
-                <tr key={item.platform} className="border-t border-line">
-                  <td className="py-1">{platformLabel(item.platform, lang)}</td>
-                  <td>{pct(item.feeRate)}</td>
-                  <td>{item.roas.toFixed(2)}</td>
-                  <td>{yuan(item.gmv)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </section>
-        <section className="rounded-2xl border border-line bg-card p-4">
-          <h2 className="font-medium mb-3">转化漏斗</h2>
-          <div className="grid gap-3">
-            {bundle.funnel.stages.map((stage) => (
-              <div key={stage.name}>
-                <div className="flex justify-between text-sm">
-                  <span>{stage.name}</span>
-                  <span>
-                    {yuan(stage.amount)}
-                    {stage.rateFromPrevious != null ? ` · ${pct(stage.rateFromPrevious)}` : ''}
-                  </span>
-                </div>
-                <div className="mt-1 h-3 rounded-full bg-[#efe7d8]">
-                  <div
-                    className="h-3 rounded-full bg-accent"
-                    style={{ width: `${Math.max(8, (stage.amount / (bundle.funnel.stages[0]?.amount || 1)) * 100)}%` }}
-                  />
-                </div>
-              </div>
-            ))}
-          </div>
-          <p className="mt-3 text-sm">
-            最大漏损：{bundle.funnel.biggestLeakage} · {yuan(bundle.funnel.leakageAmount)}
+          <p className="mt-2 text-xs text-muted">
+            {lang === 'zh' ? '绿色为对比上升，红色为对比下降或下滑预警，灰色为持平或暂无对比。' : 'Green marks an increase, red marks a decline or alert, gray marks flat or unknown change.'}
           </p>
         </section>
       </div>
 
-      <section className="rounded-2xl border border-line bg-card overflow-auto">
-        <h2 className="font-medium p-4 pb-0">关键指标（按金额影响排序）</h2>
-        <table className="w-full text-sm mt-3">
-          <thead className="text-left text-muted">
+      <section className="print-card rounded-2xl border border-line bg-card overflow-auto">
+        <div className="px-4 pt-4">
+          <h2 className="font-medium">{t(lang, 'platformTable')}</h2>
+        </div>
+        <table className="data-table mt-2">
+          <thead>
             <tr>
-              <th className="p-3">指标</th>
-              <th>本期</th>
-              <th>基准期</th>
-              <th>变化</th>
-              <th>重要性/状态</th>
+              <th>
+                <button type="button" onClick={() => togglePlatformSort('platform')}>
+                  {t(lang, 'platform')}
+                </button>
+              </th>
+              <th className="num">
+                <button type="button" onClick={() => togglePlatformSort('gmv')}>
+                  GMV
+                </button>
+              </th>
+              <th className="num">{lang === 'zh' ? '核销收入' : 'Verified'}</th>
+              <th className="num">
+                <button type="button" onClick={() => togglePlatformSort('netReceivable')}>
+                  {lang === 'zh' ? '商家实收' : 'Net'}
+                </button>
+              </th>
+              <th className="num">{lang === 'zh' ? '平台费用' : 'Fees'}</th>
+              <th className="num">{lang === 'zh' ? '推广花费' : 'Ad spend'}</th>
+              <th className="num">
+                <button type="button" onClick={() => togglePlatformSort('netContribution')}>
+                  {lang === 'zh' ? '净贡献' : 'Contribution'}
+                </button>
+              </th>
+              <th>ROAS</th>
+              <th>{lang === 'zh' ? '退款率' : 'Refund'}</th>
             </tr>
           </thead>
           <tbody>
-            {bundle.keyMetrics.map((row) => (
-              <tr key={row.metric} className="border-t border-line">
-                <td className="p-3">{row.metric}</td>
-                <td>{row.current}</td>
-                <td>{row.baseline}</td>
-                <td className={deltaClass(row.change)}>{row.changeLabel}</td>
+            {sortedPlatforms.map((item) => (
+              <tr key={item.platform}>
+                <td>{platformLabel(item.platform, lang)}</td>
+                <td className="num">{yuan(item.gmv)}</td>
+                <td className="num">{yuan(item.verifiedRevenue)}</td>
+                <td className="num">{yuan(item.netReceivable)}</td>
+                <td className="num">{yuan(item.platformFees)}</td>
+                <td className="num">{yuan(item.adSpend)}</td>
+                <td className="num">{yuan(item.netContribution)}</td>
                 <td>
-                  {row.material ? '显著 · ' : ''}
-                  {row.status}
+                  <span className={`inline-flex rounded-full px-2 py-0.5 text-xs font-medium ${item.roas >= 2 ? 'text-good bg-[#e7f3ec]' : 'text-bad bg-[#fdecea]'}`}>
+                    {item.roas.toFixed(2)}
+                  </span>
+                </td>
+                <td>
+                  <RateBadge value={item.refundRate} warnAbove={0.1} />
                 </td>
               </tr>
             ))}
@@ -459,109 +454,201 @@ export function ReportPage() {
         </table>
       </section>
 
-      <div className="grid gap-4 xl:grid-cols-2">
-        <section className="rounded-2xl border border-line bg-card p-4">
-          <h2 className="font-medium mb-3">做对了什么</h2>
-          <table className="w-full text-sm">
-            <thead className="text-left text-muted">
-              <tr>
-                <th className="py-2">事项</th>
-                <th>证据</th>
-                <th>假设</th>
-              </tr>
-            </thead>
-            <tbody>
-              {diagnosis.whatWorked.map((row) => (
-                <tr key={row.title} className="border-t border-line">
-                  <td className="py-2 pr-2">{row.title}</td>
-                  <td className="pr-2">{row.evidence}</td>
-                  <td>{row.hypothesis}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </section>
-        <section className="rounded-2xl border border-line bg-card p-4">
-          <h2 className="font-medium mb-3">待改进项</h2>
-          <table className="w-full text-sm">
-            <thead className="text-left text-muted">
-              <tr>
-                <th className="py-2">事项</th>
-                <th>证据</th>
-                <th>假设</th>
-              </tr>
-            </thead>
-            <tbody>
-              {diagnosis.needsImprovement.map((row) => (
-                <tr key={row.title} className="border-t border-line">
-                  <td className="py-2 pr-2">{row.title}</td>
-                  <td className="pr-2">{row.evidence}</td>
-                  <td>{row.hypothesis}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </section>
-      </div>
-
-      <section className="rounded-2xl border border-line bg-card p-4">
-        <h2 className="font-medium mb-3">影响力×投入度 行动优先级矩阵</h2>
-        <div className="grid gap-3 md:grid-cols-2">
-          {quadrants.map((quadrant) => (
-            <div key={quadrant} className="rounded-xl border border-line p-3 min-h-28">
-              <div className="font-medium">{quadrant}</div>
-              <ul className="mt-2 grid gap-2 text-sm">
-                {diagnosis.actions
-                  .filter((action) => action.quadrant === quadrant)
-                  .map((action) => (
-                    <li key={action.title}>
-                      <div>{action.title}</div>
-                      <div className="text-muted">{action.why}</div>
-                    </li>
-                  ))}
-              </ul>
-            </div>
-          ))}
+      <section className="print-card rounded-2xl border border-line bg-card overflow-auto">
+        <div className="px-4 pt-4">
+          <h2 className="font-medium">{t(lang, 'skuTable')}</h2>
         </div>
-      </section>
-
-      <section className="rounded-2xl border border-line bg-card p-4">
-        <h2 className="font-medium mb-3">下周期 Top 3 聚焦目标</h2>
-        <div className="grid gap-3 md:grid-cols-3">
-          {diagnosis.nextPeriodFocus.slice(0, 3).map((item) => (
-            <div key={item.goal} className="rounded-xl border border-line p-3">
-              <div className="font-medium">{item.goal}</div>
-              <div className="text-sm text-muted mt-1">{item.targetMetric}</div>
-              <div className="text-sm mt-1">{item.targetValue}</div>
-            </div>
-          ))}
-        </div>
-      </section>
-
-      <section className="rounded-2xl border border-line bg-card overflow-auto">
-        <h2 className="font-medium p-4 pb-0">SKU 明细</h2>
-        <table className="w-full text-sm mt-3">
-          <thead className="text-left text-muted">
+        <table className="data-table mt-2">
+          <thead>
             <tr>
-              <th className="p-3">SKU</th>
+              <th>SKU</th>
               <th>ABC</th>
-              <th>核销</th>
-              <th>份额</th>
-              <th>环比</th>
+              <th className="num">
+                <button type="button" onClick={() => toggleSkuSort('verifiedRevenue')}>
+                  {lang === 'zh' ? '核销' : 'Verified'}
+                </button>
+              </th>
+              <th className="num">{lang === 'zh' ? '份额' : 'Share'}</th>
+              <th className="num">
+                <button type="button" onClick={() => toggleSkuSort('momGrowth')}>
+                  {lang === 'zh' ? '环比' : 'MoM'}
+                </button>
+              </th>
+              <th>{lang === 'zh' ? '预警' : 'Alert'}</th>
             </tr>
           </thead>
           <tbody>
-            {analytics.skus.map((sku) => (
-              <tr key={sku.name} className="border-t border-line">
-                <td className="p-3">{sku.name}</td>
-                <td>{sku.abc}</td>
-                <td>{yuan(sku.verifiedRevenue)}</td>
-                <td>{pct(sku.share)}</td>
-                <td className={deltaClass(sku.momGrowth)}>{sku.momGrowth == null ? '—' : signedPct(sku.momGrowth)}</td>
+            {sortedSkus.map((sku) => (
+              <tr key={sku.name}>
+                <td>{sku.name}</td>
+                <td>
+                  <AbcPill abc={sku.abc} />
+                </td>
+                <td className="num">{yuan(sku.verifiedRevenue)}</td>
+                <td className="num">{pct(sku.share)}</td>
+                <td className="num">
+                  {sku.momGrowth == null ? '—' : <MomBadge value={sku.momGrowth} lang={lang} />}
+                </td>
+                <td className={sku.declining ? 'text-bad' : 'text-muted'}>{sku.declineReason || '—'}</td>
               </tr>
             ))}
           </tbody>
         </table>
+      </section>
+
+      {rivals.length ? (
+        <section className="print-card rounded-2xl border border-line bg-card overflow-auto">
+          <div className="px-4 pt-4">
+            <h2 className="font-medium">{t(lang, 'competitorTable')}</h2>
+          </div>
+          <table className="data-table mt-2">
+            <thead>
+              <tr>
+                <th>{lang === 'zh' ? '日期' : 'Date'}</th>
+                <th>{lang === 'zh' ? '竞品' : 'Competitor'}</th>
+                <th>{lang === 'zh' ? '套餐' : 'Deal'}</th>
+                <th className="num">{lang === 'zh' ? '团购价' : 'Deal price'}</th>
+                <th className="num">{lang === 'zh' ? '价格变化' : 'Price Δ'}</th>
+                <th className="num">{lang === 'zh' ? '折扣' : 'Discount'}</th>
+                <th className="num">{lang === 'zh' ? '折扣变化' : 'Discount Δ'}</th>
+                <th className="num">{lang === 'zh' ? '已售' : 'Sold'}</th>
+                <th className="num">{lang === 'zh' ? '销量变化' : 'Sold Δ'}</th>
+                <th className="num">{lang === 'zh' ? '评分变化' : 'Rating Δ'}</th>
+                <th className="num">{lang === 'zh' ? '评价变化' : 'Reviews Δ'}</th>
+                <th className="num">{lang === 'zh' ? '对照自有客单价' : 'Vs own AOV'}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rivals.map((item) => (
+                <tr key={`${item.date}-${item.dealName}-${item.competitor}`}>
+                  <td>{item.date}</td>
+                  <td>{item.competitor}</td>
+                  <td>{item.dealName}</td>
+                  <td className="num">{yuan(item.groupBuyPrice)}</td>
+                  <td className="num">
+                    <SignedDelta value={item.priceDelta} digits={2} prefix="¥" />
+                  </td>
+                  <td className="num">{item.discountPct.toFixed(1)}%</td>
+                  <td className="num">
+                    <SignedDelta value={item.discountDelta} digits={1} suffix="pp" />
+                  </td>
+                  <td className="num">{item.soldCount}</td>
+                  <td className="num">
+                    <SignedDelta value={item.soldDelta} digits={0} />
+                  </td>
+                  <td className="num">
+                    <SignedDelta value={item.ratingDelta} digits={1} />
+                  </td>
+                  <td className="num">
+                    <SignedDelta value={item.reviewDelta} digits={0} />
+                  </td>
+                  <td className="num">
+                    <SignedDelta value={item.vsAov} digits={2} prefix="¥" />
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </section>
+      ) : null}
+
+      <section className="print-card rounded-2xl border border-line bg-card p-5 grid gap-4">
+        <div>
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 className="text-lg font-semibold">{t(lang, 'diagnosisTitle')}</h2>
+            <span className="rounded-full bg-[#f4efe6] px-2 py-0.5 text-xs text-muted">
+              {diagnosis.source === 'ai' ? 'AI' : lang === 'zh' ? '规则引擎' : 'Rule engine'}
+            </span>
+          </div>
+          {source === 'ai' && aiMarkdown ? null : (
+            <>
+              <h3 className="mt-2 font-medium">{diagnosis.title}</h3>
+              {diagnosis.intro ? <p className="mt-1 text-sm text-muted">{diagnosis.intro}</p> : null}
+            </>
+          )}
+        </div>
+
+        {source === 'ai' && aiMarkdown ? (
+          <MarkdownView markdown={aiMarkdown} />
+        ) : (
+          <>
+            <div>
+              <h3 className="font-medium mb-2">{t(lang, 'findings')}</h3>
+              <ul className="grid gap-2 text-sm">
+                {diagnosis.findings.map((item) => (
+                  <li key={item} className="rounded-xl bg-[#faf6ef] px-3 py-2">
+                    {item}
+                  </li>
+                ))}
+              </ul>
+            </div>
+
+            {diagnosis.extraSections.map((section) => (
+              <div key={section.title}>
+                <h3 className="font-medium mb-2">{section.title}</h3>
+                {section.paragraphs.map((paragraph) => (
+                  <p key={paragraph} className="text-sm mb-2">
+                    {paragraph}
+                  </p>
+                ))}
+                <ul className="grid gap-2 text-sm">
+                  {section.items.map((item) => (
+                    <li key={item} className="rounded-xl border border-line px-3 py-2">
+                      {item}
+                    </li>
+                  ))}
+                </ul>
+                {section.tables?.map((table, tableIndex) => (
+                  <div key={tableIndex} className="mt-2 overflow-auto rounded-xl border border-line">
+                    <table className="data-table">
+                      <thead>
+                        <tr>
+                          {table.headers.map((header) => (
+                            <th key={header}>{header}</th>
+                          ))}
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {table.rows.map((row, rowIndex) => (
+                          <tr key={rowIndex}>
+                            {row.map((cell, cellIndex) => (
+                              <td key={cellIndex}>{cell}</td>
+                            ))}
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                ))}
+              </div>
+            ))}
+          </>
+        )}
+
+        {diagnosis.actions.length ? (
+          <div>
+            <h3 className="font-medium mb-2">{t(lang, 'actionPlan')}</h3>
+            <div className="grid gap-2 md:grid-cols-2">
+              {diagnosis.actions.map((action) => (
+                <div key={action.text} className="rounded-xl border border-line p-3">
+                  <PriorityBadge priority={action.priority} lang={lang} />
+                  <p className="mt-2 text-sm leading-6">{action.text}</p>
+                </div>
+              ))}
+            </div>
+          </div>
+        ) : null}
+
+        {diagnosis.quality.length ? (
+          <div>
+            <h3 className="font-medium mb-2">{t(lang, 'quality')}</h3>
+            <ul className="text-sm grid gap-1 text-muted">
+              {diagnosis.quality.map((item) => (
+                <li key={item}>{item}</li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
       </section>
     </div>
   )

@@ -11,25 +11,40 @@ import {
   YAxis,
 } from 'recharts'
 import { t, platformLabel } from '../i18n'
-import { computeAnalytics } from '../lib/analytics'
 import { pct, yuan } from '../lib/money'
+import { formatRange, periodLabel } from '../lib/period'
 import { useStore } from '../store'
+import { DeltaBadge } from '../components/DeltaBadge'
 
-function KpiCard({ label, value, hint }: { label: string; value: string; hint?: string }) {
+function KpiCard({
+  label,
+  value,
+  hint,
+  delta,
+  lang,
+}: {
+  label: string
+  value: string
+  hint?: string
+  delta?: number | null
+  lang: 'zh' | 'en'
+}) {
   return (
     <div className="rounded-2xl border border-line bg-card p-4 shadow-sm">
       <div className="text-xs text-muted">{label}</div>
       <div className="mt-2 text-2xl font-semibold tracking-tight">{value}</div>
-      {hint ? <div className="mt-1 text-xs text-muted">{hint}</div> : null}
+      <div className="mt-2 flex flex-wrap items-center gap-2">
+        {delta !== undefined ? <DeltaBadge value={delta} lang={lang} /> : null}
+        {hint ? <div className="text-xs text-muted">{hint}</div> : null}
+      </div>
     </div>
   )
 }
 
 export function DashboardPage() {
-  const { settings, analytics, quality, records, loadDemo, adSpend, aliases, platform } = useStore()
+  const { settings, analytics, quality, records, loadDemo, period } = useStore()
   const lang = settings.lang
-  const { kpis } = analytics
-  const trend = computeAnalytics(records, adSpend, aliases, { month: 'all', platform })
+  const { kpis, deltas } = analytics
 
   if (!records.length) {
     return (
@@ -55,27 +70,40 @@ export function DashboardPage() {
               ? '本地导入数据'
               : 'Locally imported data'}
         </p>
+        <p className="text-sm text-muted mt-1">
+          {periodLabel(period.preset, lang)} · {t(lang, 'currentPeriod')} {formatRange(period.current.start ? period.current : null, lang)}
+          {' · '}
+          {t(lang, 'baselinePeriod')} {formatRange(period.baseline, lang)}
+        </p>
       </div>
 
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        <KpiCard label={t(lang, 'gmv')} value={yuan(kpis.gmv)} hint={`${kpis.soldCount} ${lang === 'zh' ? '单' : 'orders'}`} />
-        <KpiCard label={t(lang, 'verified')} value={yuan(kpis.verifiedRevenue)} hint={pct(kpis.redemptionRate)} />
-        <KpiCard label={t(lang, 'net')} value={yuan(kpis.netReceivable)} />
-        <KpiCard label={t(lang, 'contribution')} value={yuan(kpis.netContribution)} hint={`ROAS ${kpis.roas.toFixed(2)}`} />
-        <KpiCard label={t(lang, 'redemptionRate')} value={pct(kpis.redemptionRate)} />
-        <KpiCard label={t(lang, 'refundRate')} value={pct(kpis.refundRate)} />
-        <KpiCard label={t(lang, 'takeRate')} value={pct(kpis.takeRate)} />
-        <KpiCard label={t(lang, 'aov')} value={yuan(kpis.aov)} hint={`${t(lang, 'adRatio')} ${pct(kpis.adSpendRatio)}`} />
+        <KpiCard lang={lang} label={t(lang, 'gmv')} value={yuan(kpis.gmv)} hint={`${kpis.soldCount} ${lang === 'zh' ? '单' : 'orders'}`} delta={deltas.gmv} />
+        <KpiCard lang={lang} label={t(lang, 'verified')} value={yuan(kpis.verifiedRevenue)} hint={pct(kpis.redemptionRate)} delta={deltas.verifiedRevenue} />
+        <KpiCard lang={lang} label={t(lang, 'net')} value={yuan(kpis.netReceivable)} delta={deltas.netReceivable} />
+        <KpiCard lang={lang} label={t(lang, 'contribution')} value={yuan(kpis.netContribution)} hint={`ROAS ${kpis.roas.toFixed(2)}`} delta={deltas.netContribution} />
+        <KpiCard lang={lang} label={t(lang, 'redemptionRate')} value={pct(kpis.redemptionRate)} delta={deltas.redemptionRate} />
+        <KpiCard lang={lang} label={t(lang, 'refundRate')} value={pct(kpis.refundRate)} delta={deltas.refundRate} />
+        <KpiCard lang={lang} label={t(lang, 'takeRate')} value={pct(kpis.takeRate)} />
+        <KpiCard lang={lang} label={t(lang, 'aov')} value={yuan(kpis.aov)} hint={`${t(lang, 'adRatio')} ${pct(kpis.adSpendRatio)}`} delta={deltas.aov} />
       </div>
 
       <div className="grid gap-4 xl:grid-cols-2">
         <section className="rounded-2xl border border-line bg-card p-4">
-          <h2 className="font-medium mb-3">{lang === 'zh' ? '月度趋势' : 'Monthly trend'}</h2>
+          <h2 className="font-medium mb-3">
+            {analytics.trendGranularity === 'day'
+              ? lang === 'zh'
+                ? '每日趋势'
+                : 'Daily trend'
+              : lang === 'zh'
+                ? '月度趋势'
+                : 'Monthly trend'}
+          </h2>
           <div className="h-72">
             <ResponsiveContainer>
-              <LineChart data={trend.monthly}>
+              <LineChart data={analytics.trend}>
                 <CartesianGrid stroke="#eadfce" />
-                <XAxis dataKey="month" />
+                <XAxis dataKey="key" />
                 <YAxis />
                 <Tooltip />
                 <Legend />
