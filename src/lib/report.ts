@@ -15,6 +15,8 @@ import {
   type StructuredDiagnosis,
 } from './consultant'
 import { markdownToDiagnosisSections, stripMarkdownSyntax } from './markdown'
+import { competitorObservationDeltas } from './competitors'
+import { deltaTone } from './delta'
 import { pct, yuan } from './money'
 import { previousMonth } from './dates'
 
@@ -150,8 +152,15 @@ export function skuChartRows(skus: SkuStat[], limit = 8): SkuChartRow[] {
     momGrowth: sku.momGrowth,
     declining: sku.declining,
     abc: sku.abc,
-    fill: sku.declining ? '#b42318' : sku.momGrowth != null && sku.momGrowth > 0.2 ? '#2f6f4e' : '#c45c26',
+    fill: skuChartFill(sku.momGrowth, sku.declining),
   }))
+}
+
+export function skuChartFill(momGrowth: number | null, declining = false): string {
+  const tone = deltaTone(momGrowth)
+  if (tone === 'good') return '#2f6f4e'
+  if (tone === 'bad' || declining) return '#b42318'
+  return '#6f675c'
 }
 
 export function skuAlertRows(skus: SkuStat[]): SkuStat[] {
@@ -172,19 +181,35 @@ export function competitorRows(
   discountPct: number
   soldCount: number
   aov: number
+  priceDelta: number | null
+  discountDelta: number | null
+  soldDelta: number | null
+  ratingDelta: number | null
+  reviewDelta: number | null
+  vsAov: number
 }> {
+  const deltas = new Map(competitorObservationDeltas(observations, aov).map((item) => [item.id, item]))
   return [...observations]
     .sort((a, b) => b.date.localeCompare(a.date))
     .slice(0, 8)
-    .map((item) => ({
-      date: item.date,
-      competitor: competitors.find((entry) => entry.id === item.competitorId)?.name ?? item.competitorId,
-      dealName: item.dealName,
-      groupBuyPrice: item.groupBuyPrice,
-      discountPct: item.discountPct,
-      soldCount: item.soldCount,
-      aov,
-    }))
+    .map((item) => {
+      const delta = deltas.get(item.id)
+      return {
+        date: item.date,
+        competitor: competitors.find((entry) => entry.id === item.competitorId)?.name ?? item.competitorId,
+        dealName: item.dealName,
+        groupBuyPrice: item.groupBuyPrice,
+        discountPct: item.discountPct,
+        soldCount: item.soldCount,
+        aov,
+        priceDelta: delta?.priceDelta ?? null,
+        discountDelta: delta?.discountDelta ?? null,
+        soldDelta: delta?.soldDelta ?? null,
+        ratingDelta: delta?.ratingDelta ?? null,
+        reviewDelta: delta?.reviewDelta ?? null,
+        vsAov: delta?.vsAov ?? item.groupBuyPrice - aov,
+      }
+    })
 }
 
 export function structuredDiagnosisFromMarkdown(markdown: string, lang: Lang): StructuredDiagnosis {

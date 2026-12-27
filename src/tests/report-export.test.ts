@@ -43,6 +43,7 @@ describe('diagnosis report formatting and Excel export', () => {
     expect(skuRows.length).toBeGreaterThan(0)
     expect(skuRows.some((row) => row.declining)).toBe(true)
     expect(skuRows.find((row) => row.declining)?.fill).toBe('#b42318')
+    expect(skuRows.some((row) => (row.momGrowth ?? 0) > 0 && row.fill === '#2f6f4e')).toBe(true)
   })
 
   it('parses consultant Markdown into headings, lists, and tables without leaving raw syntax in text nodes', () => {
