@@ -4,6 +4,7 @@ import {
   BarChart,
   CartesianGrid,
   ResponsiveContainer,
+  Cell,
   Scatter,
   ScatterChart,
   Tooltip,
@@ -16,13 +17,15 @@ import { pct, yuan } from '../lib/money'
 import { formatRange, periodLabel } from '../lib/period'
 import { useStore } from '../store'
 import { DeltaBadge } from '../components/DeltaBadge'
-import { deltaTextClass } from '../lib/delta'
+import { deltaTextClass, deltaTone } from '../lib/delta'
+import { skuChartFill } from '../lib/report'
 
 export function SkuPage() {
   const { settings, analytics, aliases, setAliases, period } = useStore()
   const lang = settings.lang
   const [canonical, setCanonical] = useState('')
   const [aliasText, setAliasText] = useState('')
+  const scatterData = analytics.skus.map((sku) => ({ ...sku, momGrowth: sku.momGrowth ?? 0 }))
 
   return (
     <div className="grid gap-5">
@@ -53,7 +56,11 @@ export function SkuPage() {
                   formatter={(value) => [yuan(Number(value ?? 0)), lang === 'zh' ? '核销' : 'Verified']}
                   labelFormatter={(label) => String(label)}
                 />
-                <Bar dataKey="verifiedRevenue" fill="#c45c26" radius={[0, 6, 6, 0]} />
+                <Bar dataKey="verifiedRevenue" radius={[0, 6, 6, 0]}>
+                  {analytics.skus.map((sku) => (
+                    <Cell key={sku.name} fill={skuChartFill(sku.momGrowth, sku.declining)} />
+                  ))}
+                </Bar>
               </BarChart>
             </ResponsiveContainer>
           </div>
@@ -68,7 +75,14 @@ export function SkuPage() {
                 <YAxis type="number" dataKey="momGrowth" name="环比" tickFormatter={(value) => `${Math.round(Number(value) * 100)}%`} />
                 <ZAxis dataKey="verifiedRevenue" range={[60, 240]} />
                 <Tooltip cursor={{ strokeDasharray: '3 3' }} />
-                <Scatter data={analytics.skus.map((sku) => ({ ...sku, momGrowth: sku.momGrowth ?? 0 }))} fill="#2b5f8a" />
+                <Scatter data={scatterData}>
+                  {scatterData.map((sku) => (
+                    <Cell
+                      key={sku.name}
+                      fill={deltaTone(sku.momGrowth) === 'good' ? '#2f6f4e' : deltaTone(sku.momGrowth) === 'bad' ? '#b42318' : '#6f675c'}
+                    />
+                  ))}
+                </Scatter>
               </ScatterChart>
             </ResponsiveContainer>
           </div>

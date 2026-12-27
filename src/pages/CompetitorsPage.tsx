@@ -5,6 +5,8 @@ import { visionPrompt } from '../lib/consultant'
 import { yuan } from '../lib/money'
 import { t, platformLabel } from '../i18n'
 import { useStore } from '../store'
+import { competitorObservationDeltas } from '../lib/competitors'
+import { SignedDelta } from '../components/SignedDelta'
 
 const emptyObs = {
   dealName: '',
@@ -29,6 +31,8 @@ export function CompetitorsPage() {
   const [form, setForm] = useState(emptyObs)
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState('')
+  const observationDeltas = competitorObservationDeltas(observations, analytics.kpis.aov)
+  const deltaById = new Map(observationDeltas.map((item) => [item.id, item]))
 
   async function onScreenshot(file: File) {
     if (!settings.apiKey) {
@@ -180,23 +184,48 @@ export function CompetitorsPage() {
               <th>竞品</th>
               <th>套餐</th>
               <th>团购价</th>
+              <th>价格变化</th>
               <th>折扣</th>
+              <th>折扣变化</th>
               <th>已售</th>
+              <th>销量变化</th>
+              <th>评分变化</th>
+              <th>评价变化</th>
               <th>对照自有客单价</th>
             </tr>
           </thead>
           <tbody>
-            {observations.map((item) => (
-              <tr key={item.id} className="border-t border-line">
-                <td className="p-3">{item.date}</td>
-                <td>{competitors.find((c) => c.id === item.competitorId)?.name}</td>
-                <td>{item.dealName}</td>
-                <td>{yuan(item.groupBuyPrice)}</td>
-                <td>{item.discountPct.toFixed(1)}%</td>
-                <td>{item.soldCount}</td>
-                <td>{yuan(analytics.kpis.aov)}</td>
-              </tr>
-            ))}
+            {observations.map((item) => {
+              const delta = deltaById.get(item.id)
+              return (
+                <tr key={item.id} className="border-t border-line">
+                  <td className="p-3">{item.date}</td>
+                  <td>{competitors.find((c) => c.id === item.competitorId)?.name}</td>
+                  <td>{item.dealName}</td>
+                  <td>{yuan(item.groupBuyPrice)}</td>
+                  <td>
+                    <SignedDelta value={delta?.priceDelta ?? null} digits={2} prefix="¥" />
+                  </td>
+                  <td>{item.discountPct.toFixed(1)}%</td>
+                  <td>
+                    <SignedDelta value={delta?.discountDelta ?? null} digits={1} suffix="pp" />
+                  </td>
+                  <td>{item.soldCount}</td>
+                  <td>
+                    <SignedDelta value={delta?.soldDelta ?? null} digits={0} />
+                  </td>
+                  <td>
+                    <SignedDelta value={delta?.ratingDelta ?? null} digits={1} />
+                  </td>
+                  <td>
+                    <SignedDelta value={delta?.reviewDelta ?? null} digits={0} />
+                  </td>
+                  <td>
+                    <SignedDelta value={delta?.vsAov ?? null} digits={2} prefix="¥" />
+                  </td>
+                </tr>
+              )
+            })}
           </tbody>
         </table>
       </section>

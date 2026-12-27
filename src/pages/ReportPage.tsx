@@ -45,6 +45,7 @@ import { useStore } from '../store'
 import type { Lang } from '../types'
 import { MarkdownView } from '../components/MarkdownView'
 import { DeltaBadge } from '../components/DeltaBadge'
+import { SignedDelta } from '../components/SignedDelta'
 
 type SortDir = 'asc' | 'desc'
 
@@ -350,7 +351,7 @@ export function ReportPage() {
             </ResponsiveContainer>
           </div>
           <p className="mt-2 text-xs text-muted">
-            {lang === 'zh' ? '绿色为环比增长超过 20%，红色为下滑预警，其余为常规头部商品。' : 'Green marks >20% MoM growth, red marks decline alerts, orange marks other top SKUs.'}
+            {lang === 'zh' ? '绿色为对比上升，红色为对比下降或下滑预警，灰色为持平或暂无对比。' : 'Green marks an increase, red marks a decline or alert, gray marks flat or unknown change.'}
           </p>
         </section>
       </div>
@@ -467,9 +468,14 @@ export function ReportPage() {
                 <th>{lang === 'zh' ? '竞品' : 'Competitor'}</th>
                 <th>{lang === 'zh' ? '套餐' : 'Deal'}</th>
                 <th className="num">{lang === 'zh' ? '团购价' : 'Deal price'}</th>
+                <th className="num">{lang === 'zh' ? '价格变化' : 'Price Δ'}</th>
                 <th className="num">{lang === 'zh' ? '折扣' : 'Discount'}</th>
+                <th className="num">{lang === 'zh' ? '折扣变化' : 'Discount Δ'}</th>
                 <th className="num">{lang === 'zh' ? '已售' : 'Sold'}</th>
-                <th className="num">{lang === 'zh' ? '自有客单价' : 'Own AOV'}</th>
+                <th className="num">{lang === 'zh' ? '销量变化' : 'Sold Δ'}</th>
+                <th className="num">{lang === 'zh' ? '评分变化' : 'Rating Δ'}</th>
+                <th className="num">{lang === 'zh' ? '评价变化' : 'Reviews Δ'}</th>
+                <th className="num">{lang === 'zh' ? '对照自有客单价' : 'Vs own AOV'}</th>
               </tr>
             </thead>
             <tbody>
@@ -479,9 +485,26 @@ export function ReportPage() {
                   <td>{item.competitor}</td>
                   <td>{item.dealName}</td>
                   <td className="num">{yuan(item.groupBuyPrice)}</td>
+                  <td className="num">
+                    <SignedDelta value={item.priceDelta} digits={2} prefix="¥" />
+                  </td>
                   <td className="num">{item.discountPct.toFixed(1)}%</td>
+                  <td className="num">
+                    <SignedDelta value={item.discountDelta} digits={1} suffix="pp" />
+                  </td>
                   <td className="num">{item.soldCount}</td>
-                  <td className="num">{yuan(item.aov)}</td>
+                  <td className="num">
+                    <SignedDelta value={item.soldDelta} digits={0} />
+                  </td>
+                  <td className="num">
+                    <SignedDelta value={item.ratingDelta} digits={1} />
+                  </td>
+                  <td className="num">
+                    <SignedDelta value={item.reviewDelta} digits={0} />
+                  </td>
+                  <td className="num">
+                    <SignedDelta value={item.vsAov} digits={2} prefix="¥" />
+                  </td>
                 </tr>
               ))}
             </tbody>
