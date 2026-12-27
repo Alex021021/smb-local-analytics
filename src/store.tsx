@@ -90,7 +90,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     setSettingsState(loaded)
     void loadPersistedState().then((persisted) => {
       const demoVersion = localStorage.getItem('smb.demoVersion')
-      const staleDemo = loaded.demoMode && demoVersion !== '2'
+      const staleDemo = loaded.demoMode && demoVersion !== '3'
       if (persisted && persisted.records.length && !staleDemo) {
         setRecords(persisted.records)
         setAdSpendState(persisted.adSpend)
@@ -106,7 +106,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         setCompetitorsState(demo.competitors)
         setObservationsState(demo.observations)
         setQuality(rebuildQuality(demo.records, demo.adSpend, demo.aliases, { filesImported: 1, rowsRead: demo.records.length }))
-        localStorage.setItem('smb.demoVersion', '2')
+        localStorage.setItem('smb.demoVersion', '3')
       }
       setReady(true)
     })
@@ -146,7 +146,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       setObservationsState(demo.observations)
       setQuality(rebuildQuality(demo.records, demo.adSpend, demo.aliases, { filesImported: 1, rowsRead: demo.records.length }))
       setSettingsState((prev) => ({ ...prev, demoMode: true }))
-      localStorage.setItem('smb.demoVersion', '2')
+      localStorage.setItem('smb.demoVersion', '3')
     },
     clearAll: () => {
       setRecords([])

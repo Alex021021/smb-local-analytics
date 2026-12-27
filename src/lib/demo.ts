@@ -203,16 +203,33 @@ export function buildDemoDataset(): {
   ]
 
   const observations: CompetitorObservation[] = [
-    { id: 'o1', competitorId: 'c1', date: '2026-10-08', dealName: '生椰拿铁双杯', originalPrice: 56, groupBuyPrice: 29.9, discountPct: 46.6, soldCount: 820, rating: 4.6, reviewCount: 312, promos: '工作日第二杯半价', source: 'manual' },
-    { id: 'o2', competitorId: 'c1', date: '2026-11-12', dealName: '生椰拿铁双杯', originalPrice: 56, groupBuyPrice: 26.9, discountPct: 52.0, soldCount: 1260, rating: 4.6, reviewCount: 401, promos: '双11直播券', source: 'manual' },
-    { id: 'o3', competitorId: 'c1', date: '2026-12-06', dealName: '圣诞姜饼拿铁', originalPrice: 36, groupBuyPrice: 22.8, discountPct: 36.7, soldCount: 540, rating: 4.7, reviewCount: 455, promos: '节日限定', source: 'manual' },
-    { id: 'o4', competitorId: 'c2', date: '2026-10-15', dealName: '可颂买二送一', originalPrice: 48, groupBuyPrice: 29.9, discountPct: 37.7, soldCount: 430, rating: 4.5, reviewCount: 188, promos: '早鸟出炉', source: 'manual' },
-    { id: 'o5', competitorId: 'c2', date: '2026-12-02', dealName: '可颂买二送一', originalPrice: 48, groupBuyPrice: 27.9, discountPct: 41.9, soldCount: 610, rating: 4.5, reviewCount: 240, promos: '圣诞包装', source: 'manual' },
-    { id: 'o6', competitorId: 'c3', date: '2026-11-20', dealName: '巴斯克+美式', originalPrice: 62, groupBuyPrice: 35.9, discountPct: 42.1, soldCount: 980, rating: 4.4, reviewCount: 167, promos: '直播秒杀', source: 'manual' },
-    { id: 'o7', competitorId: 'c3', date: '2026-12-18', dealName: '巴斯克+美式', originalPrice: 62, groupBuyPrice: 32.9, discountPct: 46.9, soldCount: 1410, rating: 4.4, reviewCount: 220, promos: '圣诞直播', source: 'manual' },
+    { id: 'o1', competitorId: 'c1', date: '2026-10-08', dealName: '生椰拿铁双杯', originalPrice: 56, groupBuyPrice: 29.9, discountPct: 46.6, soldCount: 820, rating: 4.6, reviewCount: 312, promos: '工作日第二杯半价，新客立减3元', source: 'manual', packageContents: '生椰拿铁 ×2', promoTypes: ['买赠', '新客'] },
+    { id: 'o1b', competitorId: 'c1', date: '2026-10-26', dealName: '生椰拿铁双杯', originalPrice: 56, groupBuyPrice: 28.8, discountPct: 48.6, soldCount: 1010, rating: 4.6, reviewCount: 348, promos: '满30减4，工作日第二杯半价', source: 'manual', packageContents: '生椰拿铁 ×2', promoTypes: ['满减', '买赠'] },
+    { id: 'o2', competitorId: 'c1', date: '2026-11-12', dealName: '生椰拿铁双杯', originalPrice: 56, groupBuyPrice: 26.9, discountPct: 52.0, soldCount: 1260, rating: 4.6, reviewCount: 401, promos: '双11直播券，限时秒杀', source: 'manual', packageContents: '生椰拿铁 ×2 + 小饼干', promoTypes: ['直播', '限时'] },
+    { id: 'o3', competitorId: 'c1', date: '2026-12-06', dealName: '圣诞姜饼拿铁', originalPrice: 36, groupBuyPrice: 22.8, discountPct: 36.7, soldCount: 540, rating: 4.7, reviewCount: 455, promos: '节日限定，新客专享', source: 'manual', packageContents: '姜饼拿铁 ×1 + 姜饼人 ×1', promoTypes: ['限时', '新客'] },
+    { id: 'o3b', competitorId: 'c1', date: '2026-12-20', dealName: '圣诞姜饼拿铁双杯', originalPrice: 72, groupBuyPrice: 39.9, discountPct: 44.6, soldCount: 760, rating: 4.7, reviewCount: 492, promos: '圣诞直播满减，买赠曲奇', source: 'manual', packageContents: '姜饼拿铁 ×2 + 曲奇 ×2', promoTypes: ['直播', '满减', '买赠'] },
+    { id: 'o4', competitorId: 'c2', date: '2026-10-15', dealName: '可颂买二送一', originalPrice: 48, groupBuyPrice: 29.9, discountPct: 37.7, soldCount: 430, rating: 4.5, reviewCount: 188, promos: '早鸟出炉，限时供应', source: 'manual', packageContents: '黄油可颂 ×3', promoTypes: ['买赠', '限时'] },
+    { id: 'o4b', competitorId: 'c2', date: '2026-11-09', dealName: '可颂买二送一', originalPrice: 48, groupBuyPrice: 28.8, discountPct: 40.0, soldCount: 520, rating: 4.5, reviewCount: 211, promos: '满减券，早鸟出炉', source: 'manual', packageContents: '黄油可颂 ×3', promoTypes: ['满减', '限时', '买赠'] },
+    { id: 'o5', competitorId: 'c2', date: '2026-12-02', dealName: '可颂买二送一', originalPrice: 48, groupBuyPrice: 27.9, discountPct: 41.9, soldCount: 610, rating: 4.5, reviewCount: 240, promos: '圣诞包装，买二送一', source: 'manual', packageContents: '黄油可颂 ×3 + 节日纸袋', promoTypes: ['买赠', '限时'] },
+    { id: 'o5b', competitorId: 'c2', date: '2026-12-19', dealName: '圣诞可颂礼盒', originalPrice: 68, groupBuyPrice: 45.9, discountPct: 32.5, soldCount: 388, rating: 4.6, reviewCount: 266, promos: '节日限定礼盒，新客减5元', source: 'manual', packageContents: '可颂 ×4 + 果酱', promoTypes: ['限时', '新客'] },
+    { id: 'o6a', competitorId: 'c3', date: '2026-10-22', dealName: '巴斯克+美式', originalPrice: 62, groupBuyPrice: 38.9, discountPct: 37.3, soldCount: 640, rating: 4.3, reviewCount: 121, promos: '直播间秒杀', source: 'manual', packageContents: '巴斯克切片 ×1 + 美式 ×1', promoTypes: ['直播', '限时'] },
+    { id: 'o6', competitorId: 'c3', date: '2026-11-20', dealName: '巴斯克+美式', originalPrice: 62, groupBuyPrice: 35.9, discountPct: 42.1, soldCount: 980, rating: 4.4, reviewCount: 167, promos: '直播秒杀，限时', source: 'manual', packageContents: '巴斯克切片 ×1 + 美式 ×1', promoTypes: ['直播', '限时'] },
+    { id: 'o7', competitorId: 'c3', date: '2026-12-18', dealName: '巴斯克+美式', originalPrice: 62, groupBuyPrice: 32.9, discountPct: 46.9, soldCount: 1410, rating: 4.4, reviewCount: 220, promos: '圣诞直播，满减券', source: 'manual', packageContents: '巴斯克切片 ×1 + 美式 ×1 + 圣诞贴纸', promoTypes: ['直播', '满减', '限时'] },
   ]
 
   return { records, adSpend, aliases, competitors, observations }
 }
 
 export const DEMO_SHOP_NAME = SHOP
+
+export const DEMO_STORE_PUBLIC = {
+  name: SHOP,
+  rating: 4.8,
+  reviewCount: 386,
+  soldCount: 0,
+  groupBuyPrice: 28,
+  originalPrice: 36,
+  dealName: '燕麦拿铁',
+  packageContents: '燕麦拿铁 ×1 + 迷你可颂',
+  promos: '周末双人下午茶节日套餐',
+}
