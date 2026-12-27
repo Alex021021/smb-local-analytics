@@ -3,6 +3,7 @@ import type {
   Competitor,
   CompetitorObservation,
   DataQualityReport,
+  KpiDelta,
   Lang,
   MonthlyPoint,
   PlatformPnL,
@@ -99,9 +100,19 @@ export function computeMomChange(monthly: MonthlyPoint[], selectedMonth?: string
 }
 
 export function formatMom(value: number | null, lang: Lang): string {
-  if (value == null) return lang === 'zh' ? '环比 —' : 'MoM —'
+  if (value == null) return lang === 'zh' ? '对比 —' : 'vs —'
   const sign = value > 0 ? '+' : ''
-  return `${lang === 'zh' ? '环比' : 'MoM'} ${sign}${pct(value)}`
+  return `${lang === 'zh' ? '对比' : 'vs'} ${sign}${pct(value)}`
+}
+
+export function deltasToMom(deltas: KpiDelta): MomChange {
+  return {
+    gmv: deltas.gmv,
+    verifiedRevenue: deltas.verifiedRevenue,
+    netContribution: deltas.netContribution,
+    adSpend: deltas.adSpend,
+    roas: deltas.roas,
+  }
 }
 
 export function buildKpiCards(analytics: AnalyticsResult, mom: MomChange, lang: Lang): ReportKpiCard[] {
@@ -113,9 +124,9 @@ export function buildKpiCards(analytics: AnalyticsResult, mom: MomChange, lang: 
     { key: 'contribution', label: zh ? '净贡献' : 'Net contribution', value: yuan(kpis.netContribution), mom: mom.netContribution, hint: `ROI ${kpis.roi.toFixed(2)}` },
     { key: 'adSpend', label: zh ? '推广花费' : 'Ad spend', value: yuan(kpis.adSpend), mom: mom.adSpend, hint: pct(kpis.adSpendRatio), tone: kpis.adSpendRatio > 0.25 ? 'bad' : 'neutral' },
     { key: 'roas', label: 'ROAS', value: kpis.roas.toFixed(2), mom: mom.roas, hint: `ROI ${kpis.roi.toFixed(2)}`, tone: kpis.roas >= 2 ? 'good' : 'bad' },
-    { key: 'redemption', label: zh ? '核销率' : 'Redemption', value: pct(kpis.redemptionRate), mom: null, tone: kpis.redemptionRate >= 0.75 ? 'good' : 'bad' },
-    { key: 'refund', label: zh ? '退款率' : 'Refund rate', value: pct(kpis.refundRate), mom: null, tone: kpis.refundRate > 0.1 ? 'bad' : 'good' },
-    { key: 'aov', label: zh ? '客单价' : 'AOV', value: yuan(kpis.aov), mom: null, hint: `${zh ? '抽佣率' : 'Take rate'} ${pct(kpis.takeRate)}` },
+    { key: 'redemption', label: zh ? '核销率' : 'Redemption', value: pct(kpis.redemptionRate), mom: analytics.deltas.redemptionRate, tone: kpis.redemptionRate >= 0.75 ? 'good' : 'bad' },
+    { key: 'refund', label: zh ? '退款率' : 'Refund rate', value: pct(kpis.refundRate), mom: analytics.deltas.refundRate, tone: kpis.refundRate > 0.1 ? 'bad' : 'good' },
+    { key: 'aov', label: zh ? '客单价' : 'AOV', value: yuan(kpis.aov), mom: analytics.deltas.aov, hint: `${zh ? '抽佣率' : 'Take rate'} ${pct(kpis.takeRate)}` },
   ]
 }
 
@@ -247,13 +258,21 @@ export function buildDiagnosisWorkbookSheets(
   quality: DataQualityReport,
   diagnosis: StructuredDiagnosis,
   lang: Lang,
+  period?: { current: string; baseline: string; preset?: string },
 ): DiagnosisWorkbookSheet[] {
   const zh = lang === 'zh'
+  const periodRows: Array<Array<string | number>> = period
+    ? [
+        [zh ? '当前周期' : 'Current period', period.current],
+        [zh ? '对比基期' : 'Baseline period', period.baseline],
+        [zh ? '快捷周期' : 'Preset', period.preset ?? ''],
+      ]
+    : []
   return [
     {
       name: '经营总览_KPI',
       headers: [zh ? '指标' : 'Metric', zh ? '数值' : 'Value'],
-      rows: formatKpiSheetRows(analytics, lang),
+      rows: [...periodRows, ...formatKpiSheetRows(analytics, lang)],
     },
     {
       name: '平台对账对比',

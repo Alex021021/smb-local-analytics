@@ -9,16 +9,19 @@ import { detectCentsHint, dedupeRecords, mergeAdSpend, normalizeDraft, rebuildQu
 import { downloadWorkbook } from '../lib/excel'
 import { platformLabel, t } from '../i18n'
 import { useStore } from '../store'
+import { ApiSyncPanel } from './ApiSyncPanel'
+import { todayIso } from '../lib/period'
 
 export function ImportPage() {
   const { settings, records, adSpend, aliases, replaceImported, setAdSpend } = useStore()
   const lang = settings.lang
+  const [mode, setMode] = useState<'manual' | 'api'>('manual')
   const [drafts, setDrafts] = useState<ImportDraft[]>([])
   const [active, setActive] = useState(0)
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState('')
   const [adPlatform, setAdPlatform] = useState<Platform>('meituan')
-  const [adMonth, setAdMonth] = useState('2026-12')
+  const [adMonth, setAdMonth] = useState(todayIso().slice(0, 7))
   const [adAmount, setAdAmount] = useState('1200')
   const [adChannel, setAdChannel] = useState('美团推广通')
 
@@ -121,6 +124,25 @@ export function ImportPage() {
         <p className="text-sm text-muted mt-1">{t(lang, 'dropHint')}</p>
       </div>
 
+      <div className="flex flex-wrap gap-2">
+        <button
+          className={`rounded-xl px-4 py-2 text-sm border ${mode === 'manual' ? 'bg-ink text-white border-ink' : 'bg-card border-line'}`}
+          onClick={() => setMode('manual')}
+        >
+          {t(lang, 'manualUpload')}
+        </button>
+        <button
+          className={`rounded-xl px-4 py-2 text-sm border ${mode === 'api' ? 'bg-ink text-white border-ink' : 'bg-card border-line'}`}
+          onClick={() => setMode('api')}
+        >
+          {t(lang, 'autoConnect')}
+        </button>
+      </div>
+
+      {mode === 'api' ? <ApiSyncPanel /> : null}
+
+      {mode === 'manual' ? (
+      <>
       <label
         className="rounded-2xl border-2 border-dashed border-[#d7c7b0] bg-card p-8 text-center cursor-pointer"
         onDragOver={(event) => event.preventDefault()}
@@ -283,6 +305,8 @@ export function ImportPage() {
         </button>
       </section>
       {message ? <p className="text-sm">{message}</p> : null}
+      </>
+      ) : null}
     </div>
   )
 }
