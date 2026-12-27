@@ -265,6 +265,8 @@ export interface Competitor {
   notes: string
 }
 
+export type PromoTypeTag = '满减' | '新客' | '限时' | '买赠' | '直播'
+
 export interface CompetitorObservation {
   id: string
   competitorId: string
@@ -278,6 +280,9 @@ export interface CompetitorObservation {
   reviewCount: number
   promos: string
   source: 'manual' | 'screenshot'
+  packageContents?: string
+  promoTypes?: PromoTypeTag[]
+  unobservedFields?: string[]
 }
 
 export interface MappingCacheEntry {

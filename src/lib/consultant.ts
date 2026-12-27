@@ -1,6 +1,7 @@
 import type { AnalyticsResult, Competitor, CompetitorObservation, DataQualityReport, Lang } from '../types'
 import { platformLabel } from '../i18n'
 import { pct, yuan } from './money'
+import { competitorBriefPrompt, diagnosisJsonPrompt, visionSkillPrompt } from './skillPrompts'
 
 export type ActionPriority = 'high' | 'medium' | 'low'
 
@@ -174,13 +175,11 @@ export function buildRuleBasedReport(
 }
 
 export function diagnosisPrompt(summary: unknown, competitorContext: unknown, lang: Lang): string {
-  return [
-    lang === 'zh'
-      ? '你是本地生活门店经营顾问。只根据给定 JSON 指标写诊断，禁止重新计算或编造数字。输出 Markdown，包含：核心结论、平台对比、SKU 建议、竞品对照、下月行动清单。'
-      : 'You are a local-store consultant. Use only the given JSON metrics. Do not recompute numbers. Return Markdown with findings, platform comparison, SKU advice, competitor notes, and a next-month checklist.',
-    '',
-    JSON.stringify({ summary, competitorContext }, null, 2),
-  ].join('\n')
+  return diagnosisJsonPrompt({ summary, competitorContext }, lang)
+}
+
+export function competitorBriefAiPrompt(payload: unknown, lang: Lang): string {
+  return competitorBriefPrompt(payload, lang)
 }
 
 export function mappingPrompt(headers: string[], sampleRows: unknown[]): string {
@@ -193,11 +192,7 @@ export function mappingPrompt(headers: string[], sampleRows: unknown[]): string 
 }
 
 export function visionPrompt(): string {
-  return [
-    'Extract a competitor deal from the screenshot. Return JSON only with keys:',
-    'dealName, originalPrice, groupBuyPrice, discountPct, soldCount, rating, reviewCount, promos.',
-    'Use numbers for prices and counts. If a field is missing, use 0 or empty string.',
-  ].join(' ')
+  return visionSkillPrompt()
 }
 
 export { actionPriority }

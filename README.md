@@ -81,6 +81,15 @@ GitHub Pages 使用 `base: '/smb-local-analytics/'`。
 
 打开应用后会自动载入演示店铺。也可在设置页重新载入或清空本地数据。
 
+### 第三方技能 / Third-Party Skills
+
+竞品观察与诊断报告参考了 4 个开源技能，原文位于 `skills/`，许可见 `THIRD_PARTY_LICENSES.md`：
+
+- `competitor-profiling`（MIT, Corey Haines）
+- `competitive-brief`、`variance-analysis`、`performance-report`（Apache-2.0, Anthropic knowledge-work-plugins）
+
+应用内提示词见 `src/lib/skillPrompts.ts`。金额、折扣深度、差异桥与瀑布图均由 TypeScript 计算；竞品信息只来自店主手工记录或确认后的截图，不抓取平台。
+
 ---
 
 ## English
@@ -118,6 +127,10 @@ npm run build
 ```
 
 The production build uses Vite `base: '/smb-local-analytics/'` for GitHub Pages.
+
+### Third-Party Skills / 第三方技能
+
+Competitor observation and the diagnosis report adapt four vendored skills under `skills/`. See `THIRD_PARTY_LICENSES.md` for the Corey Haines MIT notice and the Apache-2.0 license text. Runtime math stays in TypeScript; competitor facts come only from owner-entered notes or confirmed screenshots.
 
 ### License
 

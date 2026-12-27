@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import {
   Bar,
   BarChart,
@@ -12,7 +12,6 @@ import {
   XAxis,
   YAxis,
 } from 'recharts'
-import { compactSummary } from '../lib/analytics'
 import {
   buildRuleBasedReport,
   buildStructuredRuleDiagnosis,
@@ -46,6 +45,9 @@ import type { Lang } from '../types'
 import { MarkdownView } from '../components/MarkdownView'
 import { DeltaBadge } from '../components/DeltaBadge'
 import { SignedDelta } from '../components/SignedDelta'
+import { ConsultantDiagnosis } from '../components/ConsultantDiagnosis'
+import { buildDiagnosisBundle, diagnosisPayload, parseStructuredDiagnosis, type StructuredDiagnosis as ConsultantGradeDiagnosis } from '../lib/diagnosis'
+import { extractJsonObject } from '../lib/openrouter'
 
 type SortDir = 'asc' | 'desc'
 
@@ -86,7 +88,7 @@ function PriorityBadge({ priority, lang }: { priority: 'high' | 'medium' | 'low'
 }
 
 export function ReportPage() {
-  const { settings, analytics, quality, competitors, observations, records, period, loadDemo } =
+  const { settings, analytics, quality, competitors, observations, records, adSpend, aliases, month, platform, period, loadDemo } =
     useStore()
   const lang = settings.lang
   const periodMeta = useMemo(
@@ -102,7 +104,34 @@ export function ReportPage() {
     [analytics.kpis, quality, competitors, observations, periodMeta],
   )
   const [aiReport, setAiReport] = useState<{ hash: string; lang: typeof lang; markdown: string } | null>(null)
+  const bundle = useMemo(
+    () =>
+      buildDiagnosisBundle({
+        records,
+        adSpend,
+        aliases,
+        competitors,
+        observations,
+        quality,
+        analytics,
+        month,
+        platform,
+        lang,
+        demoMode: settings.demoMode,
+        startDate: period.current.start || undefined,
+        endDate: period.current.end || undefined,
+        baselineStart: period.baseline?.start,
+        baselineEnd: period.baseline?.end,
+        currentLabel: periodMeta.current,
+        baselineLabel: period.baseline?.start ? periodMeta.baseline : undefined,
+      }),
+    [records, adSpend, aliases, competitors, observations, quality, analytics, month, platform, lang, settings.demoMode, period, periodMeta],
+  )
+  const [consultantDiagnosis, setConsultantDiagnosis] = useState<ConsultantGradeDiagnosis>(bundle.diagnosis)
   const [busy, setBusy] = useState(false)
+  useEffect(() => {
+    setConsultantDiagnosis(bundle.diagnosis)
+  }, [bundle])
   const [message, setMessage] = useState('')
   const source = aiReport && aiReport.hash === hash && aiReport.lang === lang ? 'ai' : 'rules'
   const aiMarkdown = source === 'ai' ? (aiReport?.markdown ?? '') : ''
@@ -149,6 +178,7 @@ export function ReportPage() {
 
   function generateRules() {
     setAiReport(null)
+    setConsultantDiagnosis(bundle.diagnosis)
     setMessage(lang === 'zh' ? '已生成本地规则诊断。' : 'Rule-based diagnosis generated.')
   }
 
@@ -160,13 +190,18 @@ export function ReportPage() {
     }
     const cached = readCachedReport(hash)
     if (cached) {
+      try {
+        const parsed = parseStructuredDiagnosis(extractJsonObject(cached))
+        if (parsed) setConsultantDiagnosis(parsed)
+      } catch {
+        // Older markdown caches still render through MarkdownView.
+      }
       setAiReport({ hash, lang, markdown: cached })
       setMessage(lang === 'zh' ? '已复用本地缓存报告。' : 'Loaded cached report.')
       return
     }
     setBusy(true)
     try {
-      const summary = compactSummary(analytics, quality.warnings, periodMeta)
       const competitorContext = observations.slice(0, 8).map((item) => ({
         competitor: competitors.find((c) => c.id === item.competitorId)?.name,
         dealName: item.dealName,
@@ -178,11 +213,14 @@ export function ReportPage() {
         apiKey: settings.apiKey,
         chain: DIAGNOSIS_CHAIN,
         allowPaidModels: settings.allowPaidModels,
+        jsonMode: true,
         messages: [
-          { role: 'system', content: 'Return Markdown only. Never invent metrics.' },
-          { role: 'user', content: diagnosisPrompt(summary, competitorContext, lang) },
+          { role: 'system', content: 'Return JSON only. Never invent metrics. Never recompute numbers.' },
+          { role: 'user', content: diagnosisPrompt(diagnosisPayload(bundle, quality), competitorContext, lang) },
         ],
       })
+      const parsed = parseStructuredDiagnosis(extractJsonObject(result.content))
+      if (parsed) setConsultantDiagnosis(parsed)
       setAiReport({ hash, lang, markdown: result.content })
       writeCachedReport(hash, result.content)
       setMessage(`AI · ${result.model}`)
@@ -257,7 +295,7 @@ export function ReportPage() {
         </button>
         <button
           className="rounded-lg bg-ink text-white px-3 py-1.5"
-          onClick={() => exportDiagnosisExcel(analytics, quality, diagnosis, lang, periodMeta)}
+          onClick={() => exportDiagnosisExcel(analytics, quality, diagnosis, lang, periodMeta, bundle)}
         >
           {t(lang, 'exportXlsx')}
         </button>
@@ -293,6 +331,8 @@ export function ReportPage() {
           </div>
         ))}
       </section>
+
+      <ConsultantDiagnosis bundle={bundle} diagnosis={consultantDiagnosis} lang={lang} />
 
       <section className="print-card rounded-2xl border border-line bg-card p-4">
         <h2 className="font-medium mb-3">{t(lang, 'trendChart')}</h2>

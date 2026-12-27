@@ -104,7 +104,7 @@ const emptyQuality: DataQualityReport = {
   warnings: [],
 }
 
-const DEMO_VERSION = '3'
+const DEMO_VERSION = '4'
 
 export function StoreProvider({ children }: { children: ReactNode }) {
   const [settings, setSettingsState] = useState<AppSettings>(defaultSettings)

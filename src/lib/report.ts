@@ -16,6 +16,7 @@ import {
 } from './consultant'
 import { markdownToDiagnosisSections, stripMarkdownSyntax } from './markdown'
 import { competitorObservationDeltas } from './competitors'
+import type { DiagnosisBundle } from './diagnosis'
 import { deltaTone } from './delta'
 import { pct, yuan } from './money'
 import { previousMonth } from './dates'
@@ -284,6 +285,7 @@ export function buildDiagnosisWorkbookSheets(
   diagnosis: StructuredDiagnosis,
   lang: Lang,
   period?: { current: string; baseline: string; preset?: string },
+  bundle?: DiagnosisBundle,
 ): DiagnosisWorkbookSheet[] {
   const zh = lang === 'zh'
   const periodRows: Array<Array<string | number>> = period
@@ -351,6 +353,45 @@ export function buildDiagnosisWorkbookSheets(
           ? `去重 ${quality.duplicatesRemoved}，美团公式异常 ${quality.meituanAnomalies.length}`
           : `Duplicates ${quality.duplicatesRemoved}, Meituan issues ${quality.meituanAnomalies.length}`],
       ],
+    },
+    {
+      name: '差异桥_Variance Bridge',
+      headers: ['驱动因素', '金额变化', '占总变动%', '累计'],
+      rows: bundle
+        ? [
+            [bundle.bridge.baselineLabel, bundle.bridge.baselineRevenue, '', bundle.bridge.baselineRevenue],
+            ...bundle.bridge.drivers.map((driver) => [driver.name, driver.amount, driver.shareOfVariance, driver.cumulative]),
+            [bundle.bridge.currentLabel, bundle.bridge.currentRevenue, '', bundle.bridge.currentRevenue],
+            ['核对', bundle.bridge.reconciled ? '通过' : '未通过', '', ''],
+          ]
+        : [],
+    },
+    {
+      name: '利润瀑布_Margin Waterfall',
+      headers: ['步骤', '本期金额', '基准期金额'],
+      rows: bundle
+        ? bundle.waterfall.current.map((step, index) => [step.name, step.amount, bundle.waterfall.baseline[index]?.amount ?? ''])
+        : [],
+    },
+    {
+      name: '竞品对比矩阵_Competitor Matrix',
+      headers: bundle ? ['指标', ...bundle.matrix.columns] : ['指标'],
+      rows: bundle
+        ? bundle.matrix.rows.map((row, rowIndex) => [
+            row,
+            ...bundle.matrix.columns.map((_, colIndex) => {
+              const cell = bundle.matrix.cells[rowIndex]?.[colIndex]
+              return cell ? `${cell.display} · ${cell.badge}` : ''
+            }),
+          ])
+        : [],
+    },
+    {
+      name: '行动优先级_Action Matrix',
+      headers: ['动作', '原因', '影响', '投入', '象限'],
+      rows: bundle
+        ? bundle.diagnosis.actions.map((action) => [action.title, action.why, action.impact, action.effort, action.quadrant])
+        : diagnosis.actions.map((action) => [action.text, '', action.priority, '', '']),
     },
   ]
 }

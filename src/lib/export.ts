@@ -1,5 +1,6 @@
 import type { AnalyticsResult, DataQualityReport, Lang, NormalizedRecord } from '../types'
 import type { StructuredDiagnosis } from './consultant'
+import type { DiagnosisBundle } from './diagnosis'
 import { downloadWorkbook, workbookBufferFromSheets } from './excel'
 import { pct, yuan } from './money'
 import { buildDiagnosisWorkbookSheets } from './report'
@@ -61,8 +62,9 @@ export function diagnosisWorkbookBuffer(
   diagnosis: StructuredDiagnosis,
   lang: Lang,
   period?: { current: string; baseline: string; preset?: string },
+  bundle?: DiagnosisBundle,
 ): ArrayBuffer {
-  return workbookBufferFromSheets(buildDiagnosisWorkbookSheets(analytics, quality, diagnosis, lang, period))
+  return workbookBufferFromSheets(buildDiagnosisWorkbookSheets(analytics, quality, diagnosis, lang, period, bundle))
 }
 
 export function exportDiagnosisExcel(
@@ -71,8 +73,12 @@ export function exportDiagnosisExcel(
   diagnosis: StructuredDiagnosis,
   lang: Lang,
   period?: { current: string; baseline: string; preset?: string },
+  bundle?: DiagnosisBundle,
 ): void {
-  downloadWorkbook('smb-diagnosis-report.xlsx', buildDiagnosisWorkbookSheets(analytics, quality, diagnosis, lang, period))
+  downloadWorkbook(
+    'smb-diagnosis-report.xlsx',
+    buildDiagnosisWorkbookSheets(analytics, quality, diagnosis, lang, period, bundle),
+  )
 }
 
 export function exportNormalizedExcel(records: NormalizedRecord[]): void {

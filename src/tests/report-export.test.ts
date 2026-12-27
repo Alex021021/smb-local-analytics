@@ -85,9 +85,18 @@ describe('diagnosis report formatting and Excel export', () => {
     expect(structured.findings.join(' ')).toContain('GMV')
   })
 
-  it('exports a four-sheet diagnosis workbook with KPI, platform, SKU, and action sheets', () => {
+  it('exports an eight-sheet diagnosis workbook with KPI, platform, SKU, action, and consultant sheets', () => {
     const sheets = buildDiagnosisWorkbookSheets(analytics, quality, diagnosis, 'zh')
-    expect(sheets.map((sheet) => sheet.name)).toEqual(['经营总览_KPI', '平台对账对比', '商品SKU明细', '诊断与优化行动'])
+    expect(sheets.map((sheet) => sheet.name)).toEqual([
+      '经营总览_KPI',
+      '平台对账对比',
+      '商品SKU明细',
+      '诊断与优化行动',
+      '差异桥_Variance Bridge',
+      '利润瀑布_Margin Waterfall',
+      '竞品对比矩阵_Competitor Matrix',
+      '行动优先级_Action Matrix',
+    ])
     expect(sheets[0]?.rows.some((row) => row[0] === '售卖金额 GMV')).toBe(true)
     expect(sheets[1]?.rows.length).toBe(analytics.platforms.length)
     expect(sheets[2]?.rows.length).toBe(analytics.skus.length)
@@ -95,7 +104,16 @@ describe('diagnosis report formatting and Excel export', () => {
 
     const buffer = diagnosisWorkbookBuffer(analytics, quality, diagnosis, 'zh')
     const workbook = XLSX.read(buffer, { type: 'array' })
-    expect(workbook.SheetNames).toEqual(['经营总览_KPI', '平台对账对比', '商品SKU明细', '诊断与优化行动'])
+    expect(workbook.SheetNames).toEqual([
+      '经营总览_KPI',
+      '平台对账对比',
+      '商品SKU明细',
+      '诊断与优化行动',
+      '差异桥_Variance Bridge',
+      '利润瀑布_Margin Waterfall',
+      '竞品对比矩阵_Competitor Matrix',
+      '行动优先级_Action Matrix',
+    ])
     const kpiSheet = XLSX.utils.sheet_to_json<(string | number)[]>(workbook.Sheets['经营总览_KPI']!, { header: 1 })
     expect(kpiSheet[0]).toEqual(['指标', '数值'])
     expect(kpiSheet.some((row) => row[0] === '净贡献')).toBe(true)
