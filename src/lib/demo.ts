@@ -1,0 +1,218 @@
+import type {
+  AdSpendEntry,
+  Competitor,
+  CompetitorObservation,
+  NormalizedRecord,
+  Platform,
+  ProductAlias,
+} from '../types'
+import { reconstructMeituanOriginal } from './meituan'
+import { round2 } from './money'
+
+const SHOP = '巷口烘焙研究所'
+const CITY = '上海'
+
+interface SkuSeed {
+  name: string
+  aliases: string[]
+  price: number
+  costRate: number
+}
+
+const SKUS: SkuSeed[] = [
+  { name: '燕麦拿铁', aliases: ['燕麦拿铁', 'Oat Latte 燕麦拿铁', '巷口燕麦拿铁'], price: 28, costRate: 0.32 },
+  { name: '手冲耶加雪菲', aliases: ['手冲耶加雪菲', '耶加雪菲手冲'], price: 36, costRate: 0.28 },
+  { name: '黄油可颂', aliases: ['黄油可颂', '经典黄油可颂'], price: 16, costRate: 0.3 },
+  { name: '巴斯克芝士蛋糕', aliases: ['巴斯克芝士蛋糕', '巴斯克蛋糕'], price: 32, costRate: 0.34 },
+  { name: '周末双人下午茶', aliases: ['周末双人下午茶', '双人下午茶套餐'], price: 98, costRate: 0.38 },
+  { name: '咖啡次卡·10次', aliases: ['咖啡次卡·10次', '10次咖啡卡'], price: 198, costRate: 0.22 },
+]
+
+const MONTHS = ['2026-10', '2026-11', '2026-12']
+
+function mulberry32(seed: number): () => number {
+  let t = seed
+  return () => {
+    t += 0x6d2b79f5
+    let r = Math.imul(t ^ (t >>> 15), 1 | t)
+    r ^= r + Math.imul(r ^ (r >>> 7), 61 | r)
+    return ((r ^ (r >>> 14)) >>> 0) / 4294967296
+  }
+}
+
+function pick<T>(rand: () => number, items: T[]): T {
+  return items[Math.floor(rand() * items.length)] as T
+}
+
+function longId(rand: () => number, prefix: string): string {
+  let digits = prefix
+  while (digits.length < 19) digits += Math.floor(rand() * 10).toString()
+  return digits.slice(0, 19)
+}
+
+function dayStamp(month: string, rand: () => number): string {
+  const day = String(1 + Math.floor(rand() * 27)).padStart(2, '0')
+  const hour = String(9 + Math.floor(rand() * 11)).padStart(2, '0')
+  return `${month}-${day} ${hour}:${String(Math.floor(rand() * 60)).padStart(2, '0')}:00`
+}
+
+function feeRate(platform: Platform): number {
+  if (platform === 'douyin') return 0.06
+  if (platform === 'xiaohongshu') return 0.05
+  return 0.08
+}
+
+export function buildDemoDataset(): {
+  records: NormalizedRecord[]
+  adSpend: AdSpendEntry[]
+  aliases: ProductAlias[]
+  competitors: Competitor[]
+  observations: CompetitorObservation[]
+} {
+  const rand = mulberry32(20261227)
+  const records: NormalizedRecord[] = []
+  let seq = 0
+
+  const volume: Record<string, number> = {
+    '2026-10': 86,
+    '2026-11': 102,
+    '2026-12': 91,
+  }
+
+  for (const month of MONTHS) {
+    const count = volume[month] ?? 80
+    for (let i = 0; i < count; i += 1) {
+      seq += 1
+      const sku = pick(rand, SKUS)
+      const platform = pick(rand, ['meituan', 'dianping', 'douyin', 'xiaohongshu'] as Platform[])
+      const soldAt = dayStamp(month, rand)
+      const verified = rand() > 0.18
+      const refunded = !verified && rand() > 0.55
+      const status = refunded ? 'refunded' : verified ? 'verified' : 'sold'
+      const soldAmount = sku.price
+      const platformFee = round2(soldAmount * feeRate(platform))
+      const creatorCommission = platform === 'douyin' && rand() > 0.45 ? round2(soldAmount * 0.08) : 0
+      const extraCommission = platform === 'douyin' && rand() > 0.8 ? round2(soldAmount * 0.02) : 0
+      const merchantPromo = platform === 'meituan' || platform === 'dianping' ? round2(soldAmount * 0.06) : 0
+      const originalPrice = round2(soldAmount + merchantPromo + (platform === 'meituan' || platform === 'dianping' ? platformFee : 0) + (status === 'verified' ? soldAmount - merchantPromo - platformFee : 0) - (platform === 'meituan' || platform === 'dianping' ? soldAmount - merchantPromo - platformFee : 0) + soldAmount * 0.2)
+      const merchantRefund = status === 'refunded' ? soldAmount : 0
+      const netReceivable =
+        status === 'verified'
+          ? round2(soldAmount - platformFee - creatorCommission - extraCommission - merchantPromo)
+          : 0
+      const reconstructedOriginal =
+        platform === 'meituan' || platform === 'dianping'
+          ? round2(soldAmount + merchantPromo + platformFee + merchantRefund + netReceivable)
+          : round2(soldAmount * 1.15)
+
+      const alias = pick(rand, sku.aliases)
+      const verifiedAt = status === 'verified' ? dayStamp(month, rand) : ''
+      const orderId = longId(rand, platform === 'douyin' ? '69' : '50')
+      const coupon = longId(rand, '88')
+
+      records.push({
+        id: `demo-${seq}`,
+        sourceFile: 'demo',
+        sheetName: platform,
+        platform,
+        kind: platform === 'meituan' || platform === 'dianping' ? 'settlement' : 'sale',
+        orderId,
+        subOrderId: platform === 'douyin' ? longId(rand, '71') : '',
+        couponCode: coupon,
+        couponId: coupon.slice(0, 12),
+        redemptionId: status === 'verified' ? longId(rand, '33') : '',
+        packageId: `PKG-${sku.name}`,
+        productName: alias,
+        skuName: sku.name,
+        aliasName: sku.name,
+        status,
+        originalPrice: reconstructedOriginal || originalPrice,
+        soldAmount,
+        paidAmount: soldAmount,
+        verifiedAmount: status === 'verified' ? soldAmount : 0,
+        netReceivable,
+        platformFee: status === 'verified' || platform === 'douyin' ? platformFee : 0,
+        creatorCommission,
+        extraCommission,
+        merchantPromo,
+        platformSubsidy: platform === 'douyin' ? round2(soldAmount * 0.03) : 0,
+        merchantRefund,
+        soldAt,
+        verifiedAt,
+        month,
+        city: CITY,
+        storeName: SHOP,
+        channel: platform === 'douyin' ? pick(rand, ['直播', '短视频', '团购页']) : '团购',
+        creatorRole: creatorCommission ? '达人' : '商家自播',
+        settlementStatus: status === 'verified' ? '已结算' : '未结算',
+        paymentStatus: '已付款',
+        flowType: status === 'refunded' ? '退款' : '消费',
+        isMultiUse: sku.name.includes('次卡'),
+        raw: {},
+      })
+    }
+  }
+
+  // Force a declining SKU: 手冲耶加雪菲 drops in Dec
+  for (const record of records) {
+    if (record.aliasName === '手冲耶加雪菲' && record.month === '2026-12' && record.status === 'verified') {
+      if (rand() > 0.45) {
+        record.status = 'sold'
+        record.verifiedAmount = 0
+        record.netReceivable = 0
+        record.verifiedAt = ''
+        record.platformFee = record.platform === 'douyin' ? record.platformFee : 0
+      }
+    }
+  }
+
+  for (const record of records) {
+    if (record.platform === 'meituan' || record.platform === 'dianping') {
+      record.originalPrice = reconstructMeituanOriginal(record)
+    }
+  }
+
+  // One Meituan anomaly for the quality card
+  const anomaly = records.find((record) => record.platform === 'meituan' && record.status === 'verified')
+  if (anomaly) {
+    anomaly.originalPrice = round2(anomaly.originalPrice + 3.5)
+  }
+
+  const adSpend: AdSpendEntry[] = [
+    { id: 'ad-1', platform: 'meituan', channel: '美团推广通', month: '2026-10', amount: 420, note: '秋季拉新' },
+    { id: 'ad-2', platform: 'douyin', channel: '巨量本地推', month: '2026-10', amount: 560, note: '达人加热' },
+    { id: 'ad-3', platform: 'xiaohongshu', channel: '小红书聚光', month: '2026-10', amount: 280, note: '笔记投放' },
+    { id: 'ad-4', platform: 'meituan', channel: '美团推广通', month: '2026-11', amount: 480, note: '双11' },
+    { id: 'ad-5', platform: 'douyin', channel: '巨量本地推', month: '2026-11', amount: 620, note: '双11直播' },
+    { id: 'ad-6', platform: 'xiaohongshu', channel: '小红书聚光', month: '2026-11', amount: 310, note: '双11笔记' },
+    { id: 'ad-7', platform: 'meituan', channel: '美团推广通', month: '2026-12', amount: 390, note: '圣诞档' },
+    { id: 'ad-8', platform: 'douyin', channel: '巨量本地推', month: '2026-12', amount: 510, note: '圣诞档' },
+    { id: 'ad-9', platform: 'xiaohongshu', channel: '小红书聚光', month: '2026-12', amount: 240, note: '圣诞档' },
+  ]
+
+  const aliases: ProductAlias[] = SKUS.map((sku, index) => ({
+    id: `alias-${index + 1}`,
+    canonical: sku.name,
+    aliases: sku.aliases,
+  }))
+
+  const competitors: Competitor[] = [
+    { id: 'c1', name: '邻里咖啡工坊', platform: 'meituan', distanceM: 180, category: '咖啡', notes: '工作日套餐激进' },
+    { id: 'c2', name: '麦香手作面包', platform: 'dianping', distanceM: 320, category: '烘焙', notes: '可颂价格带更低' },
+    { id: 'c3', name: '夜航甜品实验室', platform: 'douyin', distanceM: 450, category: '甜品', notes: '直播间常做秒杀' },
+  ]
+
+  const observations: CompetitorObservation[] = [
+    { id: 'o1', competitorId: 'c1', date: '2026-10-08', dealName: '生椰拿铁双杯', originalPrice: 56, groupBuyPrice: 29.9, discountPct: 46.6, soldCount: 820, rating: 4.6, reviewCount: 312, promos: '工作日第二杯半价', source: 'manual' },
+    { id: 'o2', competitorId: 'c1', date: '2026-11-12', dealName: '生椰拿铁双杯', originalPrice: 56, groupBuyPrice: 26.9, discountPct: 52.0, soldCount: 1260, rating: 4.6, reviewCount: 401, promos: '双11直播券', source: 'manual' },
+    { id: 'o3', competitorId: 'c1', date: '2026-12-06', dealName: '圣诞姜饼拿铁', originalPrice: 36, groupBuyPrice: 22.8, discountPct: 36.7, soldCount: 540, rating: 4.7, reviewCount: 455, promos: '节日限定', source: 'manual' },
+    { id: 'o4', competitorId: 'c2', date: '2026-10-15', dealName: '可颂买二送一', originalPrice: 48, groupBuyPrice: 29.9, discountPct: 37.7, soldCount: 430, rating: 4.5, reviewCount: 188, promos: '早鸟出炉', source: 'manual' },
+    { id: 'o5', competitorId: 'c2', date: '2026-12-02', dealName: '可颂买二送一', originalPrice: 48, groupBuyPrice: 27.9, discountPct: 41.9, soldCount: 610, rating: 4.5, reviewCount: 240, promos: '圣诞包装', source: 'manual' },
+    { id: 'o6', competitorId: 'c3', date: '2026-11-20', dealName: '巴斯克+美式', originalPrice: 62, groupBuyPrice: 35.9, discountPct: 42.1, soldCount: 980, rating: 4.4, reviewCount: 167, promos: '直播秒杀', source: 'manual' },
+    { id: 'o7', competitorId: 'c3', date: '2026-12-18', dealName: '巴斯克+美式', originalPrice: 62, groupBuyPrice: 32.9, discountPct: 46.9, soldCount: 1410, rating: 4.4, reviewCount: 220, promos: '圣诞直播', source: 'manual' },
+  ]
+
+  return { records, adSpend, aliases, competitors, observations }
+}
+
+export const DEMO_SHOP_NAME = SHOP
