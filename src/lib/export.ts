@@ -18,10 +18,16 @@ export function buildMarkdownReport(
   analytics: AnalyticsResult,
   quality: DataQualityReport,
   consultantMarkdown: string,
+  period?: { current: string; baseline: string; preset?: string },
 ): string {
   const lines = [
     consultantMarkdown,
     '',
+    period ? `## 统计周期 / Period` : '',
+    period ? `- 当前周期 / Current: ${period.current}` : '',
+    period ? `- 对比基期 / Baseline: ${period.baseline}` : '',
+    period?.preset ? `- 快捷周期 / Preset: ${period.preset}` : '',
+    period ? '' : '',
     '## KPI 明细 / KPI details',
     '',
     `| 指标 | 数值 |`,
@@ -54,8 +60,9 @@ export function diagnosisWorkbookBuffer(
   quality: DataQualityReport,
   diagnosis: StructuredDiagnosis,
   lang: Lang,
+  period?: { current: string; baseline: string; preset?: string },
 ): ArrayBuffer {
-  return workbookBufferFromSheets(buildDiagnosisWorkbookSheets(analytics, quality, diagnosis, lang))
+  return workbookBufferFromSheets(buildDiagnosisWorkbookSheets(analytics, quality, diagnosis, lang, period))
 }
 
 export function exportDiagnosisExcel(
@@ -63,8 +70,9 @@ export function exportDiagnosisExcel(
   quality: DataQualityReport,
   diagnosis: StructuredDiagnosis,
   lang: Lang,
+  period?: { current: string; baseline: string; preset?: string },
 ): void {
-  downloadWorkbook('smb-diagnosis-report.xlsx', buildDiagnosisWorkbookSheets(analytics, quality, diagnosis, lang))
+  downloadWorkbook('smb-diagnosis-report.xlsx', buildDiagnosisWorkbookSheets(analytics, quality, diagnosis, lang, period))
 }
 
 export function exportNormalizedExcel(records: NormalizedRecord[]): void {

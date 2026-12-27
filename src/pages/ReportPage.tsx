@@ -12,7 +12,7 @@ import {
   XAxis,
   YAxis,
 } from 'recharts'
-import { compactSummary, computeAnalytics } from '../lib/analytics'
+import { compactSummary } from '../lib/analytics'
 import {
   buildRuleBasedReport,
   buildStructuredRuleDiagnosis,
@@ -31,8 +31,7 @@ import { buildMarkdownReport, downloadText, exportDiagnosisExcel } from '../lib/
 import {
   buildKpiCards,
   competitorRows,
-  computeMomChange,
-  formatMom,
+  deltasToMom,
   monthlyTrend,
   platformChartRows,
   skuAlertRows,
@@ -40,21 +39,17 @@ import {
   structuredDiagnosisFromMarkdown,
 } from '../lib/report'
 import { pct, yuan } from '../lib/money'
+import { formatRange, periodLabel } from '../lib/period'
 import { t, platformLabel } from '../i18n'
 import { useStore } from '../store'
 import type { Lang } from '../types'
 import { MarkdownView } from '../components/MarkdownView'
+import { DeltaBadge } from '../components/DeltaBadge'
 
 type SortDir = 'asc' | 'desc'
 
-function MomBadge({ value, lang, invert = false }: { value: number | null; lang: Lang; invert?: boolean }) {
-  if (value == null) {
-    return <span className="text-xs text-muted">{formatMom(null, lang)}</span>
-  }
-  const positive = invert ? value < 0 : value > 0
-  const negative = invert ? value > 0 : value < 0
-  const tone = positive ? 'text-good bg-[#e7f3ec]' : negative ? 'text-bad bg-[#fdecea]' : 'text-muted bg-[#f4efe6]'
-  return <span className={`inline-flex rounded-full px-2 py-0.5 text-xs font-medium ${tone}`}>{formatMom(value, lang)}</span>
+function MomBadge({ value, lang }: { value: number | null; lang: Lang }) {
+  return <DeltaBadge value={value} lang={lang} />
 }
 
 function RateBadge({ value, warnAbove, goodAbove }: { value: number; warnAbove?: number; goodAbove?: number }) {
@@ -90,12 +85,20 @@ function PriorityBadge({ priority, lang }: { priority: 'high' | 'medium' | 'low'
 }
 
 export function ReportPage() {
-  const { settings, analytics, quality, competitors, observations, records, adSpend, aliases, month, platform, loadDemo } =
+  const { settings, analytics, quality, competitors, observations, records, period, loadDemo } =
     useStore()
   const lang = settings.lang
+  const periodMeta = useMemo(
+    () => ({
+      current: formatRange(period.current.start ? period.current : null, lang),
+      baseline: formatRange(period.baseline, lang),
+      preset: periodLabel(period.preset, lang),
+    }),
+    [period, lang],
+  )
   const hash = useMemo(
-    () => datasetHash({ kpis: analytics.kpis, quality, competitors, observations }),
-    [analytics.kpis, quality, competitors, observations],
+    () => datasetHash({ kpis: analytics.kpis, quality, competitors, observations, period: periodMeta }),
+    [analytics.kpis, quality, competitors, observations, periodMeta],
   )
   const [aiReport, setAiReport] = useState<{ hash: string; lang: typeof lang; markdown: string } | null>(null)
   const [busy, setBusy] = useState(false)
@@ -105,13 +108,24 @@ export function ReportPage() {
   const [platformSort, setPlatformSort] = useState<{ key: string; dir: SortDir }>({ key: 'gmv', dir: 'desc' })
   const [skuSort, setSkuSort] = useState<{ key: string; dir: SortDir }>({ key: 'verifiedRevenue', dir: 'desc' })
 
-  const trendAnalytics = useMemo(
-    () => computeAnalytics(records, adSpend, aliases, { month: 'all', platform }),
-    [records, adSpend, aliases, platform],
-  )
-  const mom = useMemo(() => computeMomChange(trendAnalytics.monthly, month), [trendAnalytics.monthly, month])
+  const mom = useMemo(() => deltasToMom(analytics.deltas), [analytics.deltas])
   const kpiCards = useMemo(() => buildKpiCards(analytics, mom, lang), [analytics, mom, lang])
-  const trend = useMemo(() => monthlyTrend(trendAnalytics.monthly), [trendAnalytics.monthly])
+  const trend = useMemo(
+    () =>
+      monthlyTrend(
+        analytics.trend.map((point) => ({
+          month: point.key,
+          gmv: point.gmv,
+          verifiedRevenue: point.verifiedRevenue,
+          netReceivable: point.netReceivable,
+          adSpend: point.adSpend,
+          netContribution: point.netContribution,
+          soldCount: point.soldCount,
+          verifiedCount: point.verifiedCount,
+        })),
+      ),
+    [analytics.trend],
+  )
   const platformBars = useMemo(() => platformChartRows(analytics.platforms, lang), [analytics.platforms, lang])
   const skuBars = useMemo(() => skuChartRows(analytics.skus), [analytics.skus])
   const skuRows = useMemo(() => skuAlertRows(analytics.skus), [analytics.skus])
@@ -121,16 +135,16 @@ export function ReportPage() {
   )
 
   const ruleDiagnosis = useMemo(
-    () => buildStructuredRuleDiagnosis(analytics, quality, competitors, observations, lang),
-    [analytics, quality, competitors, observations, lang],
+    () => buildStructuredRuleDiagnosis(analytics, quality, competitors, observations, lang, periodMeta),
+    [analytics, quality, competitors, observations, lang, periodMeta],
   )
   const diagnosis: StructuredDiagnosis = useMemo(() => {
     if (source === 'ai' && aiMarkdown) return structuredDiagnosisFromMarkdown(aiMarkdown, lang)
     return ruleDiagnosis
   }, [source, aiMarkdown, lang, ruleDiagnosis])
 
-  const markdown = source === 'ai' && aiMarkdown ? aiMarkdown : buildRuleBasedReport(analytics, quality, competitors, observations, lang)
-  const fullMarkdown = buildMarkdownReport(analytics, quality, markdown)
+  const markdown = source === 'ai' && aiMarkdown ? aiMarkdown : buildRuleBasedReport(analytics, quality, competitors, observations, lang, periodMeta)
+  const fullMarkdown = buildMarkdownReport(analytics, quality, markdown, periodMeta)
 
   function generateRules() {
     setAiReport(null)
@@ -151,7 +165,7 @@ export function ReportPage() {
     }
     setBusy(true)
     try {
-      const summary = compactSummary(analytics, quality.warnings)
+      const summary = compactSummary(analytics, quality.warnings, periodMeta)
       const competitorContext = observations.slice(0, 8).map((item) => ({
         competitor: competitors.find((c) => c.id === item.competitorId)?.name,
         dealName: item.dealName,
@@ -228,7 +242,12 @@ export function ReportPage() {
   return (
     <div className="grid gap-5 print-sheet">
       <div className="no-print flex flex-wrap gap-2 items-center">
-        <h1 className="text-2xl font-semibold mr-auto">{t(lang, 'report')}</h1>
+        <div className="mr-auto">
+          <h1 className="text-2xl font-semibold">{t(lang, 'report')}</h1>
+          <p className="text-sm text-muted">
+            {periodMeta.preset} · {t(lang, 'currentPeriod')} {periodMeta.current} · {t(lang, 'baselinePeriod')} {periodMeta.baseline}
+          </p>
+        </div>
         <button className="rounded-lg border border-line bg-card px-3 py-1.5" onClick={generateRules}>
           {t(lang, 'generateRules')}
         </button>
@@ -237,7 +256,7 @@ export function ReportPage() {
         </button>
         <button
           className="rounded-lg bg-ink text-white px-3 py-1.5"
-          onClick={() => exportDiagnosisExcel(analytics, quality, diagnosis, lang)}
+          onClick={() => exportDiagnosisExcel(analytics, quality, diagnosis, lang, periodMeta)}
         >
           {t(lang, 'exportXlsx')}
         </button>
@@ -266,7 +285,7 @@ export function ReportPage() {
             </div>
             <div className="mt-2 flex flex-wrap items-center gap-2">
               {card.mom != null || card.key === 'gmv' || card.key === 'verified' || card.key === 'contribution' || card.key === 'adSpend' || card.key === 'roas' ? (
-                <MomBadge value={card.mom} lang={lang} invert={card.key === 'adSpend'} />
+                <MomBadge value={card.mom} lang={lang} />
               ) : null}
               {card.hint ? <span className="text-xs text-muted">{card.hint}</span> : null}
             </div>
@@ -285,11 +304,11 @@ export function ReportPage() {
               <YAxis yAxisId="roas" orientation="right" />
               <Tooltip />
               <Legend />
-              <Line yAxisId="money" type="monotone" dataKey="gmv" name="GMV" stroke="#c45c26" strokeWidth={2} dot={false} />
-              <Line yAxisId="money" type="monotone" dataKey="verifiedRevenue" name={lang === 'zh' ? '核销收入' : 'Verified'} stroke="#2f6f4e" strokeWidth={2} dot={false} />
-              <Line yAxisId="money" type="monotone" dataKey="netContribution" name={lang === 'zh' ? '净贡献' : 'Contribution'} stroke="#2b5f8a" strokeWidth={2} dot={false} />
-              <Line yAxisId="money" type="monotone" dataKey="adSpend" name={lang === 'zh' ? '推广花费' : 'Ad spend'} stroke="#e8b86d" strokeWidth={2} dot={false} />
-              <Line yAxisId="roas" type="monotone" dataKey="roas" name="ROAS" stroke="#6f675c" strokeWidth={2} dot={false} />
+              <Line yAxisId="money" type="monotone" dataKey="gmv" name="GMV" stroke="#c45c26" strokeWidth={2} dot={trend.length < 3} />
+              <Line yAxisId="money" type="monotone" dataKey="verifiedRevenue" name={lang === 'zh' ? '核销收入' : 'Verified'} stroke="#2f6f4e" strokeWidth={2} dot={trend.length < 3} />
+              <Line yAxisId="money" type="monotone" dataKey="netContribution" name={lang === 'zh' ? '净贡献' : 'Contribution'} stroke="#2b5f8a" strokeWidth={2} dot={trend.length < 3} />
+              <Line yAxisId="money" type="monotone" dataKey="adSpend" name={lang === 'zh' ? '推广花费' : 'Ad spend'} stroke="#e8b86d" strokeWidth={2} dot={trend.length < 3} />
+              <Line yAxisId="roas" type="monotone" dataKey="roas" name="ROAS" stroke="#6f675c" strokeWidth={2} dot={trend.length < 3} />
             </LineChart>
           </ResponsiveContainer>
         </div>

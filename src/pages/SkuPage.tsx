@@ -13,17 +13,27 @@ import {
 } from 'recharts'
 import { t } from '../i18n'
 import { pct, yuan } from '../lib/money'
+import { formatRange, periodLabel } from '../lib/period'
 import { useStore } from '../store'
+import { DeltaBadge } from '../components/DeltaBadge'
+import { deltaTextClass } from '../lib/delta'
 
 export function SkuPage() {
-  const { settings, analytics, aliases, setAliases } = useStore()
+  const { settings, analytics, aliases, setAliases, period } = useStore()
   const lang = settings.lang
   const [canonical, setCanonical] = useState('')
   const [aliasText, setAliasText] = useState('')
 
   return (
     <div className="grid gap-5">
-      <h1 className="text-2xl font-semibold">{t(lang, 'sku')}</h1>
+      <div>
+        <h1 className="text-2xl font-semibold">{t(lang, 'sku')}</h1>
+        <p className="text-sm text-muted mt-1">
+          {periodLabel(period.preset, lang)} · {formatRange(period.current.start ? period.current : null, lang)}
+          {' · '}
+          {t(lang, 'baselinePeriod')} {formatRange(period.baseline, lang)}
+        </p>
+      </div>
       <div className="grid gap-4 xl:grid-cols-2">
         <section className="rounded-2xl border border-line bg-card p-4">
           <h2 className="font-medium mb-3">ABC / 核销贡献</h2>
@@ -73,7 +83,7 @@ export function SkuPage() {
               <th>ABC</th>
               <th>核销</th>
               <th>份额</th>
-              <th>环比</th>
+              <th>对比</th>
               <th>预警</th>
             </tr>
           </thead>
@@ -84,7 +94,7 @@ export function SkuPage() {
                 <td>{sku.abc}</td>
                 <td>{yuan(sku.verifiedRevenue)}</td>
                 <td>{pct(sku.share)}</td>
-                <td>{sku.momGrowth == null ? '—' : pct(sku.momGrowth)}</td>
+                <td className={deltaTextClass(sku.momGrowth)}>{sku.momGrowth == null ? '—' : <DeltaBadge value={sku.momGrowth} lang={lang} />}</td>
                 <td className={sku.declining ? 'text-bad' : 'text-muted'}>{sku.declineReason || '—'}</td>
               </tr>
             ))}
@@ -97,7 +107,7 @@ export function SkuPage() {
         {analytics.decliningSkus.length ? (
           <ul className="text-sm grid gap-2">
             {analytics.decliningSkus.map((sku) => (
-              <li key={sku.name}>
+              <li key={sku.name} className="text-bad">
                 {sku.name} · {sku.declineReason}
               </li>
             ))}

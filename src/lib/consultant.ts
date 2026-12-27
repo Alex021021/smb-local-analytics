@@ -36,6 +36,7 @@ export function buildStructuredRuleDiagnosis(
   competitors: Competitor[],
   observations: CompetitorObservation[],
   lang: Lang,
+  period?: { current: string; baseline: string; preset?: string },
 ): StructuredDiagnosis {
   const { kpis } = analytics
   const zh = lang === 'zh'
@@ -48,6 +49,9 @@ export function buildStructuredRuleDiagnosis(
 
   const findings = zh
     ? [
+        period
+          ? `统计周期 ${period.current}，对比基期 ${period.baseline}${period.preset ? `（${period.preset}）` : ''}。`
+          : '',
         `售卖 GMV ${yuan(kpis.gmv)}，核销收入 ${yuan(kpis.verifiedRevenue)}，商家实收 ${yuan(kpis.netReceivable)}。`,
         `核销率 ${pct(kpis.redemptionRate)}，退款率 ${pct(kpis.refundRate)}，抽佣率 ${pct(kpis.takeRate)}。`,
         `推广花费 ${yuan(kpis.adSpend)}，推广费率 ${pct(kpis.adSpendRatio)}，ROAS ${kpis.roas.toFixed(2)}，净贡献 ${yuan(kpis.netContribution)}。`,
@@ -58,6 +62,9 @@ export function buildStructuredRuleDiagnosis(
         weak ? `下滑预警：${weak.name}，${weak.declineReason}。` : '未发现显著下滑 SKU。',
       ]
     : [
+        period
+          ? `Period ${period.current}, baseline ${period.baseline}${period.preset ? ` (${period.preset})` : ''}.`
+          : '',
         `GMV ${yuan(kpis.gmv)}, verified ${yuan(kpis.verifiedRevenue)}, net receivable ${yuan(kpis.netReceivable)}.`,
         `Redemption ${pct(kpis.redemptionRate)}, refund ${pct(kpis.refundRate)}, take rate ${pct(kpis.takeRate)}.`,
         `Ad spend ${yuan(kpis.adSpend)}, ad ratio ${pct(kpis.adSpendRatio)}, ROAS ${kpis.roas.toFixed(2)}, contribution ${yuan(kpis.netContribution)}.`,
@@ -158,9 +165,10 @@ export function buildRuleBasedReport(
   competitors: Competitor[],
   observations: CompetitorObservation[],
   lang: Lang,
+  period?: { current: string; baseline: string; preset?: string },
 ): string {
   return structuredDiagnosisToMarkdown(
-    buildStructuredRuleDiagnosis(analytics, quality, competitors, observations, lang),
+    buildStructuredRuleDiagnosis(analytics, quality, competitors, observations, lang, period),
     lang,
   )
 }
