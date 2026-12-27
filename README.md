@@ -28,7 +28,8 @@ Open-source, local-first marketing, redemption analytics, and competitor trackin
 - **确定性指标**：平台损益、核销率、退款率、抽佣率、推广费率、ROI/ROAS、客单价、SKU 排名、ABC 分类、下滑预警。全部在 TypeScript 中计算，不让大模型做算术。
 - **AI 顾问（可选）**：使用你自己的 OpenRouter Key。默认只允许 `:free` 模型或 `openrouter/free`。无 Key 时仍可用本地规则引擎生成诊断。
 - **合规竞品观察**：手工记录或上传截图后由视觉模型提取字段，需店主确认。应用不抓取平台页面。
-- **导出**：Markdown、打印视图、标准化 Excel。
+- **诊断报告**：KPI 卡片、月度折线图、平台/商品柱状图、可排序财务表，以及结构化顾问结论与下月行动清单；页面不展示原始 Markdown 语法。
+- **导出**：多工作表 Excel 诊断报告（经营总览、平台对账、SKU 明细、诊断行动）、Markdown、打印视图。
 - **演示模式**：内置「巷口烘焙研究所」3 个月多平台数据、推广花费和 3 家竞品，并提供样例文件。
 
 ### 隐私
@@ -97,7 +98,8 @@ This app keeps import, cleaning, KPIs, diagnosis, and competitor notes in the br
 - Deterministic P&L, efficiency KPIs, SKU ABC classes, and decline alerts.
 - Optional OpenRouter consultant with a hard free-model guard, fallback chains, `max_tokens: 6144`, daily request tracking, and a rule-based offline report.
 - Competitor tracker with screenshot extraction and owner confirmation. No scraping.
-- Markdown, print, and normalized Excel export.
+- Visual diagnosis report with KPI cards, trend/bar charts, Excel-style tables, and structured consultant actions. Pages do not dump raw Markdown.
+- Multi-sheet Excel diagnosis workbook, Markdown, and print export.
 - Built-in 3-month demo shop plus downloadable sample files.
 
 ### Privacy
